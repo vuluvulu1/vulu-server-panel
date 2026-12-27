@@ -1,0 +1,22 @@
+# vulu panel systemd birimi. app/deploy/kur.sh @DIR@ ve @USER@ yerlerini doldurup /etc/systemd/system/ içine koyar.
+[Unit]
+Description=vulu Server Panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@DIR@
+ExecStart=@DIR@/.venv/bin/python run.py
+# Minecraft sunucuları panelden bağımsız süreçlerde çalışır; panel yeniden başlasa da açık kalmaları için yalnızca panel durdurulur.
+# (Bilgisayar kapanırken panel bunu anlar ve sunucuları kaydettirip durdurur.)
+KillMode=process
+TimeoutStopSec=150
+Environment=VULU_KEEP_SERVERS=1
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

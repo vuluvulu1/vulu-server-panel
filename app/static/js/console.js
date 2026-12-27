@@ -35,7 +35,7 @@
       d.appendChild(mk('div', 'fw-semibold small', f.title));
       d.appendChild(mk('div', 'small', f.detail));
       d.appendChild(mk('div', 'small text-body-secondary', _t('Öneri: ') + f.fix));
-      if (f.mods && f.mods.length) {
+      if (f.mods && f.mods.length && document.body.dataset.role === 'admin') {
         const row = mk('div', 'd-flex flex-wrap gap-2 mt-1');
         f.mods.forEach(m => {
           const b = mk('button', 'btn btn-sm btn-outline-danger'); b.type = 'button';
@@ -139,7 +139,7 @@
   // Paketin elle indirilmesi gereken dosyaları var: Paket penceresini aç
   const packLink = document.getElementById('pack-open');
   function openPack() { if (packLink && !VuluModal.isOpen()) packLink.click(); }
-  if (packLink) fetch(`/api/instances/${id}/pack/latest`).then(r => r.ok ? r.json() : {}).then(j => {
+  if (packLink && document.body.dataset.role === 'admin') fetch(`/api/instances/${id}/pack/latest`).then(r => r.ok ? r.json() : {}).then(j => {
     if (j.newer) document.getElementById('pack-new').textContent = ' · ' + _t('yeni sürüm var: {v}', { v: j.number });
   }).catch(() => {});
 

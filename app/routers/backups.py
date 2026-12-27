@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from ..db import get_conn, get_instance, update_instance
 from ..services.backup import BackupError
 from ..services.container import backups, jobs, launcher
+from ..permissions import current, visible
 from ..templating import templates
 from ..i18n import _t
 
@@ -22,7 +23,7 @@ def _inst(iid: int) -> dict:
 @router.get("/backups")
 async def backups_overview(request: Request):
     with get_conn() as conn:
-        rows = [dict(r) for r in conn.execute("SELECT * FROM instances ORDER BY id").fetchall()]
+        rows = [dict(r) for r in conn.execute("SELECT * FROM instances ORDER BY id").fetchall() if visible(current(request), r["id"])]
     for r in rows:
         items = backups.list_backups(r)
         r["backup_count"], r["backup_size"] = len(items), sum(i["size"] for i in items)

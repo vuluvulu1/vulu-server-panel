@@ -3,7 +3,7 @@
 {% block title %}{{ _("Ayarlar") }} · {{ inst["name"] }}{% endblock %}
 
 {% block content %}
-{% call page_header(_("Ayarlar") ~ " · " ~ inst["name"], "MC " ~ (inst["mc_version"] or "?") ~ " · " ~ inst["loader"]) %}
+{% call page_header(_("Ayarlar") ~ " · " ~ inst["name"], "MC " ~ (inst["mc_version"] or "?") ~ " · " ~ inst["loader"] ~ " · " ~ inst["path"]) %}
   <a class="btn btn-outline-secondary back-link" href="/instances/{{ inst['id'] }}"><i class="bi bi-arrow-left"></i> {{ _("Sunucuya dön") }}</a>
 {% endcall %}
 

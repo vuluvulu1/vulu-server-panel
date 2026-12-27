@@ -472,3 +472,6 @@ body.embed #sched-root { max-width: 1000px; margin: 0 auto; }
 }
 .form-check-input:indeterminate { background-color: var(--accent); border-color: var(--accent); }
 .alert .btn-outline-secondary { --bs-btn-border-color: var(--text-muted); }
+
+/* --- Roller: yetkisi olmayana gösterilmeyen parçalar (asıl denetim sunucuda) --- */
+body[data-role="viewer"] [data-need], body[data-role="operator"] [data-need="admin"] { display: none !important; }

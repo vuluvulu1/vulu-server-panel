@@ -1,4 +1,4 @@
-"""Giriş sistemi: tek yönetici hesabı, oturum çerezi, deneme sınırı, ilk kurulum kodu.
+"""Giriş sistemi: hesaplar, oturum çerezi, deneme sınırı, ilk kurulum kodu.
 
 - Parola: hashlib.scrypt (standart kütüphane; ek bağımlılık yok, Termux'ta da derleme gerekmez).
 - Oturum: rastgele 256 bit belirteç; veritabanında yalnızca SHA-256'sı tutulur. Çerez HttpOnly + SameSite=Strict
@@ -17,12 +17,14 @@ import logging
 import os
 import re
 import secrets
+import sqlite3
 import sys
 import time
 from datetime import datetime, timedelta, timezone
 
-from starlette.responses import JSONResponse, RedirectResponse
+from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse
 
+from . import permissions
 from .config import DATA_DIR
 from .db import get_conn
 from .i18n import _t
@@ -87,10 +89,13 @@ def user_count() -> int:
         return c.execute("SELECT COUNT(*) FROM users").fetchone()[0]
 
 
-def create_user(username: str, password: str) -> int:
+def create_user(username: str, password: str, role: str = "admin", servers: str | None = None) -> int:
+    """Aynı ad (büyük/küçük harf ayrımı olmadan) varsa sqlite3.IntegrityError."""
     with get_conn() as c:
-        return c.execute("INSERT INTO users (username, password_hash) VALUES (?, ?)",
-                         (username, hash_password(password))).lastrowid
+        if c.execute("SELECT 1 FROM users WHERE username = ? COLLATE NOCASE", (username,)).fetchone():
+            raise sqlite3.IntegrityError(username)
+        return c.execute("INSERT INTO users (username, password_hash, role, servers) VALUES (?, ?, ?, ?)",
+                         (username, hash_password(password), role, servers)).lastrowid
 
 
 def authenticate(username: str, password: str) -> dict | None:
@@ -132,7 +137,7 @@ def session_user(token: str | None) -> dict | None:
         return None
     th = _h(token)
     with get_conn() as c:
-        row = c.execute("SELECT s.id AS sid, s.remember, s.expires_at, s.last_seen, u.id, u.username, u.role "
+        row = c.execute("SELECT s.id AS sid, s.remember, s.expires_at, s.last_seen, u.id, u.username, u.role, u.servers "
                         "FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?", (th,)).fetchone()
         if not row:
             return None
@@ -143,7 +148,15 @@ def session_user(token: str | None) -> dict | None:
         if now - datetime.fromisoformat(row["last_seen"]) > timedelta(minutes=5):     # kayan süre (seyrek yazım)
             exp = now + (SESSION_LONG if row["remember"] else SESSION_SHORT)
             c.execute("UPDATE sessions SET last_seen = ?, expires_at = ? WHERE id = ?", (now.isoformat(), exp.isoformat(), row["sid"]))
-    return {"id": row["id"], "username": row["username"], "role": row["role"], "sid": row["sid"]}
+    return {"id": row["id"], "username": row["username"], "role": row["role"], "servers": row["servers"], "sid": row["sid"]}
+
+
+def session_by_id(sid: int) -> dict | None:
+    """Açık kalan bağlantılar için: oturum hâlâ geçerliyse kullanıcının güncel rolü."""
+    with get_conn() as c:
+        row = c.execute("SELECT u.id, u.username, u.role, u.servers FROM sessions s JOIN users u ON u.id = s.user_id "
+                        "WHERE s.id = ? AND s.expires_at > ?", (sid, _now().isoformat())).fetchone()
+    return dict(row) if row else None
 
 
 def delete_session(token: str | None) -> None:
@@ -260,6 +273,15 @@ class AuthMiddleware:
     def __init__(self, app) -> None:
         self.app = app
 
+    @staticmethod
+    async def _forbidden(scope, receive, send, path: str) -> None:
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 4403})
+            return
+        msg = _t("Bunun için yetkin yok. Gerekirse panelin yöneticisinden iste.")
+        resp = JSONResponse({"detail": msg}, status_code=403) if path.startswith("/api/") else PlainTextResponse(msg, status_code=403)
+        await resp(scope, receive, send)
+
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] not in ("http", "websocket"):
             return await self.app(scope, receive, send)
@@ -269,7 +291,9 @@ class AuthMiddleware:
         user = session_user(_cookie(scope))
         if user:
             scope.setdefault("state", {})["user"] = user
-            return await self.app(scope, receive, send)
+            if permissions.allowed(user, "WS" if scope["type"] == "websocket" else scope["method"], path):
+                return await self.app(scope, receive, send)
+            return await self._forbidden(scope, receive, send, path)
         if scope["type"] == "websocket":
             await send({"type": "websocket.close", "code": 4401})
             return

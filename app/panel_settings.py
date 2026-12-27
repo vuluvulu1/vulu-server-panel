@@ -38,6 +38,12 @@ def save(data_dir: Path, values: dict) -> None:
     os.replace(tmp, p)
 
 
+def keep_servers(data_dir: Path) -> bool:
+    """Panel kapanınca sunucular açık kalsın mı? Seçilmemişse ortamdan okunur (systemd birimi açar)."""
+    v = load(data_dir).get("keep_servers")
+    return v if isinstance(v, bool) else os.getenv("VULU_KEEP_SERVERS") == "1"
+
+
 def validate(raw: dict) -> tuple[dict, str | None]:
     """Gelen değerleri doğrular → (temiz değerler, hata)."""
     out = {}

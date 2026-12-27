@@ -100,6 +100,9 @@ class JobManager:
     def find_running(self, key: str) -> Job | None:
         return next((j for j in self._jobs.values() if j.key == key and j.status == "running"), None)
 
+    def running(self) -> list[Job]:
+        return [j for j in self._jobs.values() if j.status == "running"]
+
     def find_running_for(self, iid: int) -> Job | None:
         """Bu sunucunun dosyalarıyla ilgili süren herhangi bir iş (anahtarı -<kimlik> ile bitenler)."""
         return next((j for j in self._jobs.values() if j.status == "running" and (j.key or "").endswith(f"-{iid}")), None)

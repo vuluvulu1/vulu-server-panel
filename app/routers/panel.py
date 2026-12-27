@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from .. import auth, panel_settings as ps
 from ..config import ALLOWED_HOSTS_EXTRA, DATA_DIR, HOST, PANEL_CONTACT, PORT, SUPERVISED
 from ..services.container import process_manager
-from ..services.restart import request_restart
+from ..services.restart import busy_reason, request_restart
 from ..services.updater import UpdateError, updater
 from ..i18n import _t
 
@@ -45,7 +45,19 @@ async def set_lang(body: LangBody):
 async def get_settings():
     saved, running = _saved(), _running()
     return {"saved": saved, "running": running, "restart_needed": saved != running, "supervised": SUPERVISED,
-            "running_servers": len(process_manager.running_ids()), "boot": BOOT_ID}
+            "running_servers": len(process_manager.running_ids()), "boot": BOOT_ID, "keep_servers": ps.keep_servers(DATA_DIR)}
+
+
+class KeepBody(BaseModel):
+    enabled: bool
+
+
+@router.post("/api/panel/keep")
+async def set_keep(b: KeepBody):
+    """Panel kapanınca sunucular açık kalsın mı? Hemen geçerli olur."""
+    ps.save(DATA_DIR, {**ps.load(DATA_DIR), "keep_servers": b.enabled})
+    process_manager.refresh_policy()
+    return {"message": _t("Sunucular panel kapansa da açık kalacak.") if b.enabled else _t("Panel kapanınca sunucular da kaydedilip durdurulacak.")}
 
 
 class SettingsBody(BaseModel):
@@ -78,7 +90,7 @@ async def save_settings(request: Request, b: SettingsBody):
         if not auth.authenticate(u["username"], b.password):
             auth.limiter.fail("pw:" + ip)
             raise HTTPException(400, _t("Ağ ayarlarını değiştirmek için mevcut parolanı doğru gir."))
-    ps.save(DATA_DIR, clean)
+    ps.save(DATA_DIR, {**{k: v for k, v in ps.load(DATA_DIR).items() if k == "keep_servers"}, **clean})
     saved = _saved()
     return {"message": _t("Kaydedildi.") + (_t(" Geçerli olması için paneli yeniden başlat.") if saved != _running() else ""),
             "restart_needed": saved != _running()}
@@ -89,6 +101,8 @@ async def restart_panel():
     if not SUPERVISED:
         raise HTTPException(400, _t("Panel 'python run.py' ile başlatılmadığı için kendini yeniden başlatamıyor. "
                                  "Konsolda Ctrl+C ile kapatıp 'python run.py' ile yeniden aç."))
+    if reason := busy_reason():
+        raise HTTPException(409, reason)
     request_restart()
     s = _saved()
     return {"message": _t("Panel yeniden başlatılıyor…"), "port": s["port"], "host_mode": s["host_mode"]}

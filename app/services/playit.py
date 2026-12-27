@@ -6,7 +6,7 @@ Akış
   2) Bağlama: panel rastgele bir kod üretir, kullanıcı https://playit.gg/claim/<kod> adresinde onaylar,
      panel /claim/setup + /claim/exchange ile ajan anahtarını alır → data/playit/secret.txt
      (tarayıcıya hiçbir zaman gönderilmez).
-  3) Program panelin alt süreci olarak `--secret_path ... -s start` ile çalışır; panel açıkken açık kalır,
+  3) Program bir koşucuda `--secret_path ... -s start` ile çalışır; panel yeniden başlasa da açık kalır,
      çökerse bekleyip yeniden başlatılır.
   4) Tüneller: /agents/rundata ile okunur (yerel port eşleşmesiyle sunucuya bağlanır), /tunnels/create ile
      panelden oluşturulmaya çalışılır; olmazsa kullanıcıya site bağlantısı verilir.
@@ -23,9 +23,7 @@ import json
 import os
 import re
 import secrets
-import subprocess
 import sys
-import threading
 import time
 from collections import deque
 from pathlib import Path
@@ -35,9 +33,12 @@ import httpx
 from .download import download_file
 from .http import new_client
 from .jobs import Job, JobError, JobManager
+from .process import hosted
+from .process.hosted import Hosted, HostError
 from ..i18n import _t
 
 PLAYIT_VERSION = "0.17.1"
+RUN_KEY = "playit"
 RELEASE_URL = "https://github.com/playit-cloud/playit-agent/releases/download/v{v}/{asset}"
 # (platform, mimari) → (dosya, SHA-256). Değerler resmi GitHub sürümünden indirilen dosyalardan hesaplandı.
 ASSETS = {
@@ -78,7 +79,7 @@ class PlayitManager:
         self.secret_file = data_dir / "secret.txt"
         self.state_file = data_dir / "state.json"
         self.log: deque[str] = deque(maxlen=300)
-        self._proc: subprocess.Popen | None = None
+        self._proc: Hosted | None = None
         self._want_running = False
         self._watch: asyncio.Task | None = None
         self._claim: dict | None = None            # {"code","url","state","error","task"}
@@ -260,7 +261,7 @@ class PlayitManager:
 
     # ---------- ajan süreci ----------
     def running(self) -> bool:
-        return bool(self._proc and self._proc.poll() is None)
+        return bool(self._proc and self._proc.alive)
 
     async def start_agent(self) -> None:
         if not self.linked():
@@ -272,41 +273,52 @@ class PlayitManager:
         self._want_running = True
         if self.running():
             return
-        self._spawn()
+        await self._spawn()
         if not self._watch or self._watch.done():
             self._watch = asyncio.get_running_loop().create_task(self._watchdog())
 
-    def _spawn(self) -> None:
+    async def _spawn(self) -> None:
         cmd = [str(self.exe), "--secret_path", str(self.secret_file.resolve()), "-s", "start"]
         self._log(_t('[panel] playit {PLAYIT_VERSION} başlatılıyor', PLAYIT_VERSION=PLAYIT_VERSION))
-        self._proc = subprocess.Popen(
-            cmd, cwd=self.data_dir, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, encoding="utf-8", errors="replace", bufsize=1,
-            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
-        )
-        p = self._proc
+        try:
+            p, lines = await Hosted.launch(RUN_KEY, cmd, self.data_dir, stop="", meta={"sha256": self.asset[1]})
+        except HostError as e:
+            raise PlayitError(_t('playit başlatılamadı: {e}', e=e))
+        self._adopt(p, lines)
 
-        def reader():
-            try:
-                for line in p.stdout:
-                    self._log(line)
-            except ValueError:
-                pass
-        threading.Thread(target=reader, daemon=True).start()
+    def _adopt(self, p: Hosted, lines: list[str]) -> None:
+        for line in lines:
+            self._log(line)
+        p.on_line = self._log
+        self._proc = p
+
+    async def _reattach(self) -> bool:
+        """Önceki panelden kalan playit hâlâ çalışıyorsa ona bağlanır (oyuncuların bağlantısı kopmaz)."""
+        st = hosted.read_state(RUN_KEY)
+        if not st or "port" not in st or "exit" in st or (st.get("meta") or {}).get("sha256") != self.asset[1]:
+            return False
+        p = Hosted(RUN_KEY)
+        try:
+            self._adopt(p, await p.attach(st))
+            return True
+        except (OSError, asyncio.TimeoutError):
+            if c := hosted.child_process(st):
+                await asyncio.to_thread(hosted.end_orphan, c)
+            return False
 
     async def _watchdog(self) -> None:
         delay = 5
         while self._want_running:
             await asyncio.sleep(3)
             if self._want_running and not self.running() and self.linked():
-                code = self._proc.poll() if self._proc else None
+                code = self._proc.code if self._proc else None
                 self._log(_t('[panel] playit kapandı (çıkış kodu: {code}); {delay} sn sonra yeniden başlatılıyor', code=code, delay=delay))
                 await asyncio.sleep(delay)
                 if self._want_running and not self.running():
                     try:
-                        self._spawn()
-                    except OSError as e:
-                        self._log(_t('[panel] playit başlatılamadı: {e}', e=e))
+                        await self._spawn()
+                    except PlayitError as e:
+                        self._log(f"[panel] {e}")
                 delay = min(delay * 2, 120)
             elif self.running():
                 delay = 5
@@ -316,19 +328,26 @@ class PlayitManager:
         if self._watch:
             self._watch.cancel()
         p, self._proc = self._proc, None
-        if p and p.poll() is None:
-            p.terminate()
-            try:
-                await asyncio.to_thread(p.wait, 10)
-            except subprocess.TimeoutExpired:
-                p.kill()
+        if p and p.alive:
+            p.send(op="stop")
+            if not await p.wait(10):
+                await p.kill()
         if p:
-            self._log("[panel] playit durduruldu")
+            self._log(_t("[panel] playit durduruldu"))
+
+    async def detach(self) -> None:
+        """Panel kapanıyor ama playit açık kalacak."""
+        self._want_running = False
+        if self._watch:
+            self._watch.cancel()
+        if self._proc:
+            self._proc.detach()
 
     async def autostart(self) -> None:
         """Panel açılırken: bağlıysa ve kuruluysa programı başlat (hata paneli durdurmaz)."""
         if self.linked() and self.installed():
             try:
+                await self._reattach()
                 await self.start_agent()
             except PlayitError as e:
                 self._log(f"[panel] {e}")

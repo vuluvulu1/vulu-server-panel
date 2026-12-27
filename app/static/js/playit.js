@@ -123,6 +123,8 @@
       strip.replaceChildren(); strip.hidden = false;
       strip.appendChild(el('i', 'bi bi-globe2'));
       if (j.loading) { strip.appendChild(el('span', 'small', _t('Tünel oluşturuluyor…'))); return; }
+      const admin = document.body.dataset.role === 'admin';
+      if (!admin && !j.tunnel) { strip.hidden = true; return; }
       if (!j.linked) {
         strip.appendChild(el('span', 'small text-body-secondary', _t('Arkadaşlarınla oynamak için port yönlendirmesi gerekmez:')));
         const a = el('a', 'small', _t('playit.gg\'yi bağla')); a.href = '/settings#playit-card'; strip.appendChild(a);
@@ -136,7 +138,7 @@
         if (!j.running) strip.appendChild(el('span', 'badge text-bg-danger', _t('playit çalışmıyor')));
         if (j.tunnel.alt && j.tunnel.alt !== j.tunnel.address) strip.appendChild(el('span', 'small text-body-secondary', _t('alternatif: ') + j.tunnel.alt));
         const sp = el('span', 'ms-auto'); strip.appendChild(sp);
-        strip.appendChild(btn(_t('Kapat'), 'bi-x-lg', 'btn-outline-secondary', closeTunnel));
+        if (admin) strip.appendChild(btn(_t('Kapat'), 'bi-x-lg', 'btn-outline-secondary', closeTunnel));
         return;
       }
       if (j.error) strip.appendChild(el('span', 'small text-warning', j.error));

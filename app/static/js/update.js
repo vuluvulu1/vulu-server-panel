@@ -62,7 +62,7 @@
   install.addEventListener('click', async () => {
     let msg = _t('vulu panel v{v} kurulsun mu? Panel kısa bir süre yeniden başlayacak.', { v: state.latest });
     const n = state.running_servers || 0;
-    if (n) msg += _t('\n\nÇalışan {n} sunucu düzgünce kaydedilip durdurulacak; sonra elle başlatman gerekir.', { n });
+    if (n) msg += _t('\n\nÇalışan {n} sunucu açık kalacak; oyuncular etkilenmez.', { n });
     if (!confirm(msg)) return;
     install.disabled = check.disabled = true;
     const poll = setInterval(async () => { try { const s = await api('/api/panel/update'); if (s.installing) render(s); } catch (e) {} }, 700);

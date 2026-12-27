@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -5,10 +6,12 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import BASE_DIR, INSTANCES_DIR
 from .services import resume
+from .services.restart import leave_running
 from .db import get_conn, init_db
 from .routers import auth as auth_router, panel as panel_router, backups, console, players, playit as playit_router, schedules, system, files, instances, java, loader, modpacks, mods, packs as packs_router, paper, profiles, settings
 from .routers import stats as stats_router
-from .routers import vulupacks as vulupacks_router
+from .routers import users as users_router, vulupacks as vulupacks_router
+from .permissions import current, visible
 from .services.container import jobs, launcher, playit, process_manager, scheduler, stats
 from .services.updater import updater
 from .auth import AuthMiddleware, ensure_setup_code
@@ -22,22 +25,27 @@ async def lifespan(app: FastAPI):
     INSTANCES_DIR.mkdir(exist_ok=True)
     init_db()
     ensure_setup_code()          # hiç hesap yoksa kurulum kodunu konsola yaz
-    with get_conn() as conn:  # panel açılırken hiçbir süreç çalışmıyor
+    with get_conn() as conn:     # doğrusu birazdan yazılır: çalışan sunuculara yeniden bağlanılır
         conn.execute("UPDATE instances SET status = 'stopped'")
+    lost = await process_manager.reattach()
     stats.start()
     scheduler.start()
     await playit.autostart()
     updater.start()
-    resume.start_saved(launcher)     # panel (ya da bilgisayar) yeniden başlamadan önce çalışan sunucular yeniden açılır
+    resume.start_saved(launcher, lost)     # panelle birlikte kapanmış ya da bilgisayar kapanınca durmuş sunucular yeniden açılır
     yield
-    resume.save(process_manager.running_ids())
+    keep = await asyncio.to_thread(leave_running)
+    resume.save([] if keep else process_manager.running_ids())
     await updater.stop()
-    await playit.stop_agent()
+    await (playit.detach() if keep else playit.stop_agent())
     await scheduler.stop()
     await stats.stop()
     await launcher.shutdown()
     await jobs.shutdown()
-    await process_manager.stop_all(timeout=90)   # modlu sunucunun dünyayı kaydetmesi uzun sürebilir
+    if keep:
+        process_manager.detach_all()
+    else:
+        await process_manager.stop_all(timeout=90)   # modlu sunucunun dünyayı kaydetmesi uzun sürebilir
 
 
 app = FastAPI(title="vulu Server Panel", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -48,6 +56,7 @@ app.mount("/static", StaticFiles(directory=BASE_DIR / "app" / "static"), name="s
 # settings/files/backups, instances'tan ÖNCE: instances'taki genel /api/instances/{id}/{action} rotası 3 parçalı adresleri (settings, properties, destroy) yutmasın
 app.include_router(auth_router.router)
 app.include_router(panel_router.router)
+app.include_router(users_router.router)
 app.include_router(settings.router)
 app.include_router(files.router)
 app.include_router(backups.router)
@@ -72,7 +81,7 @@ app.include_router(stats_router.router)
 async def index(request: Request):
     with get_conn() as conn:
         rows = conn.execute("SELECT * FROM instances ORDER BY id").fetchall()
-    return templates.TemplateResponse(request, "index.html", {"instances": rows})
+    return templates.TemplateResponse(request, "index.html", {"instances": [r for r in rows if visible(current(request), r["id"])]})
 
 
 @app.get("/api/health")

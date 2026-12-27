@@ -3,7 +3,7 @@
 
 {% block content %}
 {% call page_header("Sunucular", "Sunucularını başlat, izle ve yönet") %}
-  <a href="/instances/create" class="btn btn-primary" data-modal="{{ _("Yeni sunucu") }}" data-modal-size="md"><i class="bi bi-plus-lg"></i> {{ _("Yeni sunucu") }}</a>
+  <a data-need="admin" href="/instances/create" class="btn btn-primary" data-modal="{{ _("Yeni sunucu") }}" data-modal-size="md"><i class="bi bi-plus-lg"></i> {{ _("Yeni sunucu") }}</a>
 {% endcall %}
 
 {% if instances %}

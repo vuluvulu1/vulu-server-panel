@@ -33,6 +33,7 @@
 
   // ---------- panel ayarları ----------
   const form = $('ps-form');
+  if (!form) return;                            // yönetici değil: yalnızca hesap ve görünüm
   let saved = null, running = null, boot = null;
   const hostMode = () => (form.querySelector('input[name=host_mode]:checked') || {}).value;
   const cur = () => ({ host_mode: hostMode(), port: Number($('ps-port').value), contact: $('ps-contact').value.trim(),
@@ -65,6 +66,7 @@
       $('ps-restart-badge').classList.toggle('d-none', !j.restart_needed);
       $('ps-restart').dataset.servers = j.running_servers;
       $('ps-restart').disabled = !j.supervised;
+      $('ps-keep').checked = j.keep_servers;
       if (!j.supervised) $('ps-restart').title = _t("Panel 'python run.py' ile başlatılmadı");
       sync();
     } catch (e) {}
@@ -80,22 +82,27 @@
   $('ps-restart').addEventListener('click', async () => {
     const n = Number($('ps-restart').dataset.servers || 0);
     let msg = _t('Panel yeniden başlatılsın mı?');
-    if (n) msg += _t(`\n\nÇalışan {n} sunucu düzgünce kaydedilip durdurulacak; sonra elle başlatman gerekir.`, {n});
+    if (n) msg += _t('\n\nÇalışan {n} sunucu açık kalacak; oyuncular etkilenmez.', { n });
     if (saved && saved.host_mode === 'local' && !['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname))
       msg += _t('\n\nAğ erişimini kapattığın için bu cihazdan panele bir daha giremeyeceksin.');
     if (!confirm(msg)) return;
     try {
       const j = await api('/api/panel/restart', {});
       VuluModal.toast(j.message, 'success');
+      const proxied = !location.port;              // alan adıyla (Caddy vb. arkasında) açılmış: adres değişmez
       const url = `${location.protocol}//${location.hostname}:${j.port}/settings`;
       const started = Date.now();
       const wait = async () => {
-        if (String(j.port) !== (location.port || '80')) { if (Date.now() - started > 6000) location.href = url; else setTimeout(wait, 1000); return; }
+        if (!proxied && String(j.port) !== location.port) { if (Date.now() - started > 6000) location.href = url; else setTimeout(wait, 1000); return; }
         try { const r = await fetch('/api/panel/settings', { cache: 'no-store' }); if (r.ok && (await r.json()).boot !== boot) { location.reload(); return; } } catch (e) {}
         if (Date.now() - started < 180000) setTimeout(wait, 1500);
       };
       setTimeout(wait, 2500);
     } catch (e) { VuluModal.toast(String(e.message || e), 'danger'); }
+  });
+  $('ps-keep').addEventListener('change', async (e) => {
+    try { const j = await api('/api/panel/keep', { enabled: e.target.checked }); VuluModal.toast(j.message, 'success'); }
+    catch (x) { e.target.checked = !e.target.checked; VuluModal.toast(String(x.message || x), 'danger'); }
   });
   loadSettings();
 })();

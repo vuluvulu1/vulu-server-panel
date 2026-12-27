@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS users (
     username      TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     role          TEXT NOT NULL DEFAULT 'admin',
+    servers       TEXT,                          -- görebildiği sunucular (JSON liste; boşsa hepsi)
     created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -120,6 +121,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE instances ADD COLUMN modpack_provider TEXT")
     if "pack_options" not in cols:                      # bekleyen paket güncellemesinin seçenekleri (JSON)
         conn.execute("ALTER TABLE instances ADD COLUMN pack_options TEXT")
+    if "servers" not in {r["name"] for r in conn.execute("PRAGMA table_info(users)")}:
+        conn.execute("ALTER TABLE users ADD COLUMN servers TEXT")
 
 
 def init_db() -> None:

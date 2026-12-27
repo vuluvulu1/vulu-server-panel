@@ -21,7 +21,7 @@ import webbrowser
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
-FLAG = BASE / "data" / "restart.flag"
+FLAG = Path(os.environ.get("VULU_HOME") or BASE) / "data" / "restart.flag"      # VULU_HOME: yalnızca denemeler
 COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
 
 
@@ -154,7 +154,7 @@ def supervise(dev: bool, open_browser: bool) -> None:
         try:
             while p.poll() is None:
                 time.sleep(1)
-                if FLAG.exists():                     # panel yeniden başlatma istedi (sunucuları önceden kapattı)
+                if FLAG.exists():                     # panel yeniden başlatma istedi (sunucular koşucularda açık kalır)
                     _say(_tr("Panel yeniden başlatılıyor…"))
                     _kill_tree(p)
                     break

@@ -3,7 +3,9 @@ import json
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from .. import auth, permissions
 from ..db import get_instance
+from ..i18n import _t
 from ..services.process import ProcessError, process_manager as pm
 
 router = APIRouter()
@@ -28,7 +30,18 @@ async def console_ws(ws: WebSocket, iid: int):
         except Exception:
             pass  # istemci gitti
 
-    send_task = asyncio.create_task(sender())
+    sid = ws.scope["state"]["user"]["sid"]
+
+    async def guard() -> None:
+        """Oturum kapanır ya da kullanıcının yetkisi alınırsa açık konsol da kapanır."""
+        while True:
+            await asyncio.sleep(20)
+            user = auth.session_by_id(sid)
+            if not user or not permissions.visible(user, iid):
+                await ws.close(code=4401)
+                return
+
+    send_task, guard_task = asyncio.create_task(sender()), asyncio.create_task(guard())
     try:
         while True:
             try:
@@ -38,6 +51,10 @@ async def console_ws(ws: WebSocket, iid: int):
             cmd = str(data.get("cmd", "")).strip() if isinstance(data, dict) else ""
             if not cmd:
                 continue
+            user = auth.session_by_id(sid)
+            if not permissions.can(user, "operate") or not permissions.visible(user, iid):
+                await ws.send_json({"type": "error", "message": _t("Konsola komut göndermek için yetkin yok.")})
+                continue
             try:
                 await pm.send_command(iid, cmd)
             except ProcessError as e:
@@ -46,4 +63,5 @@ async def console_ws(ws: WebSocket, iid: int):
         pass
     finally:
         send_task.cancel()
+        guard_task.cancel()
         pm.unsubscribe(iid, q)

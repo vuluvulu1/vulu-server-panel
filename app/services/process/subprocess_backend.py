@@ -1,32 +1,24 @@
-"""Minecraft'ı panelin alt süreci olarak çalıştırır.
+"""Minecraft sunucularını koşucular (runner.py) üzerinden çalıştırır.
 
-Neden asyncio.create_subprocess_exec değil de Popen + okuyucu thread?
-Windows'ta `uvicorn --reload` SelectorEventLoop kullanır ve asyncio alt süreçleri
-orada NotImplementedError verir. Thread'li Popen her platformda çalışır.
-
-Not: Panel kapanırsa alt süreçler de kapanır (lifespan'da zarifçe durdurulur).
-Panelden bağımsız çalışma için VDS'te Systemd/Tmux backend yazılacak (Faz 6).
+Her sunucunun yanında küçük bir koşucu süreç durur; sunucu panelin alt süreci değildir. Panel yeniden başlasa ya da güncellense de
+sunucular açık kalır ve panel açılınca onlara yeniden bağlanır (reattach). "Panel kapanınca sunucular açık kalsın" ayarı kapalıysa
+panel düzgün kapatılırken sunucuları da durdurur; panel çökerse koşucu 10 dakika bekleyip sunucuyu kaydederek kapatır.
 """
 import asyncio
 import re
-import shlex
-import subprocess
-import sys
-import threading
-import time
 from collections import deque
 from pathlib import Path
 
-import psutil
-
-from ...db import get_conn
+from ...db import get_conn, get_instance
 from ..crash import analyze, console_lines
 from ..jvm import LaunchError, build_command
+from . import hosted
 from .base import ProcessError
+from .hosted import Hosted, HostError
 from ...i18n import _t
 
 BUFFER_LINES = 1000
-DONE_RE = re.compile(r"Done \(\d+[.,]\d+s\)!")
+DONE = r"Done \(\d+[.,]\d+s\)!"
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
@@ -56,16 +48,16 @@ class _Channel:
 
 
 class _Managed:
-    def __init__(self, popen: subprocess.Popen, folder: Path) -> None:
-        self.popen = popen
+    def __init__(self, proc: Hosted, folder: Path) -> None:
+        self.proc = proc
         self.folder = folder
-        self.started_at = time.time()
-        self.stopping = False  # kullanıcı durdurdu mu? (çökme ile ayırmak için)
+        self.started_at = proc.started_at
 
 
 class SubprocessBackend:
     def __init__(self) -> None:
         self._procs: dict[int, _Managed] = {}
+        self._launching: dict[int, bool] = {}        # koşucusu açılmakta olanlar → bu arada durdurma istendi mi
         self._channels: dict[int, _Channel] = {}
         # Sunucu çöktüğünde çağrılır (kimlik, açılırken mi çöktü); InstanceLauncher yeniden başlatmak için bağlanır
         self.on_crash = None
@@ -104,17 +96,17 @@ class SubprocessBackend:
     # ---------- sorgular ----------
     def is_running(self, iid: int) -> bool:
         m = self._procs.get(iid)
-        return bool(m and m.popen.poll() is None)
+        return bool(m and m.proc.alive)
 
     def status(self, iid: int) -> str:
         return self._channel(iid).status
 
     def pid(self, iid: int) -> int | None:
         m = self._procs.get(iid)
-        return m.popen.pid if m and m.popen.poll() is None else None
+        return m.proc.pid if m and m.proc.alive else None
 
     def running_ids(self) -> list[int]:
-        return [i for i, m in self._procs.items() if m.popen.poll() is None]
+        return [i for i, m in self._procs.items() if m.proc.alive]
 
     def history(self, iid: int) -> list[str]:
         return list(self._channel(iid).buffer)
@@ -149,57 +141,104 @@ class SubprocessBackend:
         shown = [a.split("=", 1)[0] + "=…" if a.startswith("-Dauthlibinjector.yggdrasil.prefetched=") else a for a in cmd]
         self._log(iid, _t("[panel] Başlatılıyor: ") + " ".join(shown))
 
-        try:
-            popen = subprocess.Popen(
-                cmd, cwd=path,
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, encoding="utf-8", errors="replace", bufsize=1,
-                creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
-            )
-        except FileNotFoundError:
-            raise ProcessError(
-                _t("Java bulunamadı: '{java_path}'. Java kurulu mu ve PATH'te mi? (Terminalde `java -version` dene.)", java_path=inst['java_path'])
-            )
-        except OSError as e:
-            raise ProcessError(_t('Süreç başlatılamadı: {e}', e=e))
-
-        managed = _Managed(popen, path)
-        self._procs[iid] = managed
         self.set_status(iid, "starting")
-
-        loop = asyncio.get_running_loop()
-        threading.Thread(target=self._reader, args=(iid, managed, loop), daemon=True).start()
-
-    # ---------- okuyucu thread ----------
-    def _reader(self, iid: int, m: _Managed, loop: asyncio.AbstractEventLoop) -> None:
+        self._launching[iid] = False
         try:
-            for line in m.popen.stdout:
-                self._call(loop, self._on_line, iid, line.rstrip("\r\n"))
-        except ValueError:
-            pass  # stdout kapandı
-        code = m.popen.wait()
-        self._call(loop, self._on_exit, iid, m, code)
+            proc, lines = await Hosted.launch(str(iid), cmd, path, ready=DONE)
+        except HostError as e:
+            self.set_status(iid, "stopped")
+            if e.args[0] == "notfound":
+                raise ProcessError(
+                    _t("Java bulunamadı: '{java_path}'. Java kurulu mu ve PATH'te mi? (Terminalde `java -version` dene.)", java_path=inst['java_path'])
+                )
+            raise ProcessError(_t('Süreç başlatılamadı: {e}', e=e))
+        finally:
+            stop = self._launching.pop(iid, False)
+        self._adopt(iid, proc, path, lines)
+        if stop:
+            await self.kill(iid)
 
-    @staticmethod
-    def _call(loop: asyncio.AbstractEventLoop, fn, *args) -> None:
-        try:
-            loop.call_soon_threadsafe(fn, *args)
-        except RuntimeError:
-            pass  # event loop kapanmış (panel kapanıyor)
+    def _adopt(self, iid: int, proc: Hosted, folder: Path, lines: list[str]) -> None:
+        """Çalışan (ya da yeni bitmiş) bir sunucuyu panele bağlar. Buradan sonra gelen satırlar olay olarak işlenir."""
+        m = _Managed(proc, folder)
+        self._procs[iid] = m
+        for line in lines:
+            self._on_line(iid, line)
+        proc.on_line = lambda line: self._on_line(iid, line)
+        proc.on_ready = lambda: self._on_ready(iid)
+        proc.on_exit = lambda: self._on_exit(iid, m, proc.code)
+        if not proc.alive:
+            hosted.forget(proc.key)
+            self._on_exit(iid, m, proc.code)
+        elif proc.ready:
+            self._on_ready(iid)
 
+    async def reattach(self) -> list[int]:
+        """Panel açılırken: önceki panelden kalan sunuculara bağlanır. Dönen liste, panel yokken bilgisayar kapandığı için
+        durmuş olan ve yeniden açılması gereken sunuculardır."""
+        resume: list[int] = []
+        for key in hosted.saved_keys():
+            if not key.isdigit():
+                continue                              # playit gibi başka programlar
+            iid, st = int(key), hosted.read_state(key)
+            inst = get_instance(iid)
+            if not st or "port" not in st or not inst:
+                if inst or not st or not hosted.child_process(st):
+                    hosted.forget(key)
+                continue
+            proc = Hosted(key)
+            try:
+                if "exit" in st:
+                    lines = proc.finished(st)
+                else:
+                    lines = await proc.attach(st)
+            except (OSError, asyncio.TimeoutError):
+                st = hosted.read_state(key) or st     # bağlanırken kapanmış olabilir
+                if "exit" in st:
+                    lines = proc.finished(st)
+                else:                                 # koşucu yok: bilgisayar kapandı ya da koşucu öldürüldü
+                    if p := hosted.child_process(st):
+                        await asyncio.to_thread(hosted.end_orphan, p)
+                    hosted.forget(key)
+                    resume.append(iid)
+                    continue
+            ch = self._channel(iid)
+            ch.status = "starting"
+            if proc.resume:                           # koşucu kapatma sinyali almış: çökme değil
+                proc.stopping = True
+                resume.append(iid)
+            self._adopt(iid, proc, Path(inst["path"]), lines)
+            if proc.alive:
+                self.set_status(iid, "stopping" if proc.stopping else "running" if proc.ready else "starting")
+                self._log(iid, _t("[panel] Panel yeniden açıldı; sunucu kapanmadan çalışmaya devam ediyor."))
+        return resume
+
+    def detach_all(self) -> None:
+        """Panel kapanıyor, sunucular açık kalacak."""
+        for m in self._procs.values():
+            m.proc.detach()
+        self._procs.clear()
+
+    def refresh_policy(self) -> None:
+        """"Sunucular açık kalsın" ayarı değişti: çalışan koşuculara bildirilir."""
+        for m in self._procs.values():
+            m.proc.send(op="grace", s=hosted.grace())
+
+    # ---------- olaylar ----------
     def _on_line(self, iid: int, line: str) -> None:
-        line = ANSI_RE.sub("", line)
-        self._log(iid, line)
-        if self._channel(iid).status == "starting" and DONE_RE.search(line):
+        self._log(iid, ANSI_RE.sub("", line))
+
+    def _on_ready(self, iid: int) -> None:
+        if self._channel(iid).status == "starting":
             self.set_status(iid, "running")
 
-    def _on_exit(self, iid: int, m: _Managed, code: int) -> None:
+    def _on_exit(self, iid: int, m: _Managed, code: int | None) -> None:
         if self._procs.get(iid) is not m:
             return  # bu süreç zaten yenisiyle değiştirilmiş
         del self._procs[iid]
         # Açılmadan (status hâlâ "starting") kendiliğinden kapanan sunucu da başarısız sayılır (örn. EULA)
-        failed_start = self._channel(iid).status == "starting" and not m.stopping
-        status = "stopped" if (m.stopping or (code == 0 and not failed_start)) else "crashed"
+        failed_start = self._channel(iid).status == "starting" and not m.proc.ready and not m.proc.stopping
+        status = "stopped" if (m.proc.stopping or (code == 0 and not failed_start)) else "crashed"
         self._log(iid, _t('[panel] Sunucu kapandı (çıkış kodu: {code})', code=code))
         if status == "crashed":
             asyncio.get_running_loop().create_task(self._analyze_crash(iid, m))
@@ -229,33 +268,28 @@ class SubprocessBackend:
 
     # ---------- durdur / öldür ----------
     async def stop(self, iid: int, timeout: int = 60) -> None:
-        m = self._procs.get(iid)
-        if not m or m.popen.poll() is not None:
+        if iid in self._launching:
+            self._launching[iid] = True
             return
-        m.stopping = True
+        m = self._procs.get(iid)
+        if not m or not m.proc.alive:
+            return
+        m.proc.stopping = True
         self.set_status(iid, "stopping")
-        try:
-            m.popen.stdin.write("stop\n")
-            m.popen.stdin.flush()
-        except OSError:
-            pass
-        try:
-            await asyncio.to_thread(m.popen.wait, timeout)
-        except subprocess.TimeoutExpired:
+        m.proc.send(op="stop")
+        if not await m.proc.wait(timeout):
             self._log(iid, _t('[panel] {timeout} sn içinde kapanmadı, zorla sonlandırılıyor.', timeout=timeout))
             await self.kill(iid)
 
     async def kill(self, iid: int) -> None:
-        m = self._procs.get(iid)
-        if not m or m.popen.poll() is not None:
+        if iid in self._launching:
+            self._launching[iid] = True
             return
-        m.stopping = True
-        try:
-            for child in psutil.Process(m.popen.pid).children(recursive=True):
-                child.kill()
-        except psutil.NoSuchProcess:
-            pass
-        m.popen.kill()
+        m = self._procs.get(iid)
+        if not m or not m.proc.alive:
+            return
+        await m.proc.kill()
+        await m.proc.wait(10)
 
     async def restart(self, inst: dict) -> None:
         await self.stop(inst["id"])
@@ -267,14 +301,11 @@ class SubprocessBackend:
     # ---------- komut ----------
     async def send_command(self, iid: int, command: str) -> None:
         m = self._procs.get(iid)
-        if not m or m.popen.poll() is not None:
+        if not m or not m.proc.alive:
             raise ProcessError(_t("Sunucu çalışmıyor."))
         command = command.replace("\r", " ").replace("\n", " ").strip()[:500]
         if not command:
             return
         self._log(iid, f"> {command}")
-        try:
-            m.popen.stdin.write(command + "\n")
-            m.popen.stdin.flush()
-        except OSError:
+        if not m.proc.send(op="in", l=command):
             raise ProcessError(_t("Komut gönderilemedi (süreç kapanıyor olabilir)."))

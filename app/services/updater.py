@@ -10,10 +10,10 @@ Kurulum (yalnızca imzalı release'ler):
   3. Mevcut dosyalar data/update/backup/'a yedeklenir, yenileri yazılır, app/ altında artık kullanılmayan
      dosyalar silinir. data/, instances/, runtimes/, .env ve .venv'e asla dokunulmaz.
   4. requirements.txt değiştiyse paketler kurulur; kurulamazsa yedek geri yüklenir.
-  5. Sunucular düzgünce durdurulur ve panel yeni kodla yeniden başlar (run.py gözetiminde).
+  5. Panel yeni kodla yeniden başlar (run.py gözetiminde). Sunucular koşucularda çalıştığı için açık kalır.
 
 Git ile kurulmuş (geliştirme) kopyalarda kurulum yapılmaz; yalnızca yeni sürüm haber verilir.
-Otomatik güncelleme açıksa yeni sürüm, çalışan sunucu yokken kendiliğinden kurulur.
+Otomatik güncelleme açıksa yeni sürüm, süren bir kurulum ya da yedekleme yokken kendiliğinden kurulur.
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ from .. import __version__
 from ..config import BASE_DIR, DATA_DIR, PANEL_RELEASES_API, PANEL_UPDATE_HOSTS
 from ..i18n import _t
 from .http import new_client
-from .restart import can_restart, request_restart
+from .restart import busy_reason, can_restart, request_restart
 from .signature import verify
 
 log = logging.getLogger("vulu.updater")
@@ -45,7 +45,7 @@ UPDATE_DIR = DATA_DIR / "update"
 SETTINGS_FILE = DATA_DIR / "update-settings.json"
 MANIFEST, SIGNATURE = "panel-release.json", "panel-release.json.sig"
 CHECK_EVERY = 6 * 3600                 # saniye
-AUTO_RETRY = 15 * 60                   # çalışan sunucu varken otomatik kurulum bu aralıkla yeniden denenir
+AUTO_RETRY = 15 * 60                   # başka bir iş sürüyorsa otomatik kurulum bu aralıkla yeniden denenir
 MAX_ZIP = 50 * 1048576
 MAX_SMALL = 64 * 1024
 
@@ -162,7 +162,7 @@ class Updater:
         if self._busy.locked():
             raise UpdateError(_t("Güncelleme zaten sürüyor."))
         async with self._busy:
-            if reason := self.blocked_reason():
+            if reason := self.blocked_reason() or busy_reason():
                 raise UpdateError(reason)
             rel = self._release
             try:
@@ -303,7 +303,7 @@ class Updater:
                 if time.time() - last_check >= CHECK_EVERY:
                     await self.check()
                     last_check = time.time()
-                if self.auto_enabled() and self._release and not self.blocked_reason() and self._idle():
+                if self.auto_enabled() and self._release and not self.blocked_reason() and not busy_reason():
                     log.warning("vulu panel %s otomatik kuruluyor", self._release["version"])
                     await self.install()
                     return
@@ -312,11 +312,6 @@ class Updater:
             except Exception:
                 log.exception("update loop")
             await asyncio.sleep(AUTO_RETRY)
-
-    @staticmethod
-    def _idle() -> bool:
-        from .container import launcher, process_manager
-        return not process_manager.running_ids() and not launcher._prep
 
 
 updater = Updater()

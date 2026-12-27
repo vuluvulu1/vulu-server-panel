@@ -10,7 +10,7 @@
 <div id="players-root" data-instance-id="{{ inst['id'] }}">
   <div id="pl-notes"></div>
 
-  <div class="card static mb-3"><div class="card-body">
+  <div class="card static mb-3" data-need="operate"><div class="card-body">
     <form id="pl-form" class="row g-2 align-items-end" onsubmit="return false">
       <div class="col-sm-5">
         <label class="form-label" for="pl-name">{{ _("Oyuncu adı") }}</label>
@@ -26,7 +26,7 @@
   </div></div>
 
   <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
-    <div class="form-check form-switch m-0">
+    <div class="form-check form-switch m-0" data-need="operate">
       <input class="form-check-input" type="checkbox" role="switch" id="wl-switch">
       <label class="form-check-label" for="wl-switch">{{ _("Beyaz liste açık (yalnızca listedekiler girebilir)") }}</label>
     </div>

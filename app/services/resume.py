@@ -54,9 +54,12 @@ def take() -> list[int]:
     return [i for i in ids if isinstance(i, int)]
 
 
-def start_saved(launcher) -> asyncio.Task | None:
+def start_saved(launcher, extra: list[int] = ()) -> asyncio.Task | None:
+    """extra: panel yokken (elektrik kesintisi, bilgisayarın kapanması) durmuş sunucular. Zaten açık olanlar atlanır."""
     global _task
-    ids = take()
+    running = set(launcher.pm.running_ids())
+    ids = [i for i in dict.fromkeys([*take(), *extra]) if i not in running]
+    _write(set(ids))
     if not ids:
         return None
     _pending.update(ids)

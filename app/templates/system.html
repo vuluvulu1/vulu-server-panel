@@ -3,7 +3,8 @@
 {% block title %}{{ _("Ayarlar") }} · {{ brand.name }} {{ brand.accent_word }}{% endblock %}
 
 {% block content %}
-{{ page_header("Ayarlar", "Panelin kendisine ait ayarlar ve bakım araçları") }}
+{% set admin = can(user_of(request), "admin") %}
+{{ page_header("Ayarlar", "Panelin kendisine ait ayarlar ve bakım araçları" if admin else "Hesabın ve görünüm") }}
 <div id="system-root">
   <div id="notes"></div>
 
@@ -24,6 +25,7 @@
         <div class="small text-body-secondary mt-2" id="acc-sessions"></div>
       </div>
     </div></div>
+    {% if admin %}
     <div class="col-lg-6"><div class="card static h-100">
       <div class="card-header d-flex justify-content-between align-items-center gap-2">
         <span class="fw-semibold"><i class="bi bi-sliders2"></i> {{ _("Panel ayarları") }}</span>
@@ -55,12 +57,51 @@
           </div>
           <div class="d-flex flex-wrap gap-2">
             <button class="btn btn-sm btn-primary" type="submit">{{ _("Kaydet") }}</button>
-            <button class="btn btn-sm btn-outline-warning" type="button" id="ps-restart">{{ _("Paneli yeniden başlat") }}</button>
+            <button class="btn btn-sm btn-outline-secondary" type="button" id="ps-restart">{{ _("Paneli yeniden başlat") }}</button>
           </div>
           <div class="form-text" id="ps-note">{{ _("Ayarlar <code>data/panel-settings.json</code> dosyasına kaydedilir ve <code>.env</code>'deki değerlerin yerine geçer. Ağ erişimi ve port değişiklikleri panel yeniden başlatılınca uygulanır.")|safe }}</div>
         </form>
+        <hr class="my-3">
+        <div class="form-check form-switch">
+          <input class="form-check-input" type="checkbox" role="switch" id="ps-keep">
+          <label class="form-check-label" for="ps-keep">{{ _("Panel kapanınca sunucular açık kalsın") }}</label>
+        </div>
+        <div class="form-text">{{ _("Panel yeniden başlarken ve güncellenirken sunucular her zaman açık kalır. Bu ayar açıksa paneli tamamen kapattığında da çalışmaya devam ederler; paneli yeniden açınca kaldıkları yerden yönetirsin. Kapalıysa panel kapanırken sunucular kaydedilip durdurulur.") }}</div>
       </div>
     </div></div>
+    {% endif %}
+  </div>
+
+  {% if admin %}
+  <div class="card static mb-3" id="users-card">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <span class="fw-semibold"><i class="bi bi-people"></i> {{ _("Kullanıcılar") }}</span>
+      <button class="btn btn-sm btn-primary" type="button" id="us-new"><i class="bi bi-person-plus"></i> {{ _("Kullanıcı ekle") }}</button>
+    </div>
+    <div class="card-body p-0"><div class="table-responsive">
+      <table class="table align-middle mb-0 mods-table">
+        <thead><tr><th>{{ _("Kullanıcı") }}</th><th>{{ _("Rol") }}</th><th>{{ _("Sunucular") }}</th><th></th></tr></thead>
+        <tbody id="us-body"><tr><td colspan="4" class="text-body-secondary">{{ _("Yükleniyor…") }}</td></tr></tbody>
+      </table>
+    </div></div>
+    <form id="us-form" class="card-body border-top d-none" onsubmit="return false">
+      <div class="fw-semibold mb-2" id="us-title"></div>
+      <div class="row g-2">
+        <div class="col-sm-6 col-lg-3" id="us-name-col"><label class="form-label small mb-1" for="us-name">{{ _("Kullanıcı adı") }}</label><input class="form-control form-control-sm" id="us-name" maxlength="32" autocomplete="off"></div>
+        <div class="col-sm-6 col-lg-3"><label class="form-label small mb-1" for="us-pw" id="us-pw-label"></label><input class="form-control form-control-sm" type="password" id="us-pw" maxlength="256" autocomplete="new-password"></div>
+        <div class="col-sm-6 col-lg-3"><label class="form-label small mb-1" for="us-role">{{ _("Rol") }}</label><select class="form-select form-select-sm" id="us-role"></select></div>
+        <div class="col-sm-6 col-lg-3"><label class="form-label small mb-1" for="us-confirm">{{ _("Senin parolan (onay)") }}</label><input class="form-control form-control-sm" type="password" id="us-confirm" maxlength="256" autocomplete="current-password"></div>
+      </div>
+      <div class="form-text" id="us-role-help"></div>
+      <div id="us-servers" class="mt-2">
+        <div class="form-check"><input class="form-check-input" type="checkbox" id="us-all"><label class="form-check-label small" for="us-all">{{ _("Bütün sunucuları görsün (sonradan eklenenler dahil)") }}</label></div>
+        <div id="us-list" class="d-flex flex-wrap gap-3 mt-1"></div>
+      </div>
+      <div class="d-flex flex-wrap gap-2 mt-3">
+        <button class="btn btn-sm btn-primary" type="submit" id="us-save"></button>
+        <button class="btn btn-sm btn-outline-secondary" type="button" id="us-cancel">{{ _("Vazgeç") }}</button>
+      </div>
+    </form>
   </div>
 
   <div class="card static mb-3" id="update-card">
@@ -79,10 +120,11 @@
           <label class="form-check-label" for="up-auto">{{ _("Otomatik güncelle") }}</label>
         </div>
       </div>
-      <div class="form-text">{{ _("Panel birkaç saatte bir GitHub'daki son sürümü denetler. Otomatik güncelleme açıksa yeni sürüm, çalışan sunucu yokken kendiliğinden kurulur ve panel yeniden başlar. Yalnızca vulu imzalı sürümler kurulur; sunucuların, dünyaların, yedeklerin ve ayarların etkilenmez.") }}</div>
+      <div class="form-text">{{ _("Panel birkaç saatte bir GitHub'daki son sürümü denetler. Otomatik güncelleme açıksa yeni sürüm kendiliğinden kurulur ve panel birkaç saniyeliğine yeniden başlar; çalışan sunucular açık kalır. Yalnızca vulu imzalı sürümler kurulur; sunucuların, dünyaların, yedeklerin ve ayarların etkilenmez.") }}</div>
     </div>
   </div>
 
+  {% endif %}
   <div class="card static mb-3" id="appearance-card">
     <div class="card-header fw-semibold"><i class="bi bi-palette"></i> {{ _("Görünüm") }}</div>
     <div class="card-body">
@@ -114,6 +156,7 @@
     </div>
   </div>
 
+  {% if admin %}
   <div class="card static mb-3" id="playit-card">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
       <span class="fw-semibold"><i class="bi bi-globe2"></i> {{ _("playit.gg — port yönlendirmesiz internete açma") }}</span>
@@ -165,6 +208,7 @@
     </div></div>
     <div class="card-footer form-text m-0">{{ _("Aynı dosyaların tekrar tekrar indirilmemesi için saklanan kopyalar. Temizlemek güvenlidir; gerektiğinde yeniden indirilir. Sunucu klasörlerine dokunulmaz.") }}</div>
   </div>
+  {% endif %}
   <p class="text-center small text-body-secondary mt-4 mb-2">
     {{ brand.name }} {{ brand.accent_word }} v{{ version }} · <a href="{{ source_url }}/blob/main/LICENSE" target="_blank" rel="noopener" class="link-secondary">AGPL-3.0</a> ·
     <a href="{{ source_url }}" target="_blank" rel="noopener" class="link-secondary"><i class="bi bi-github"></i> {{ _("Kaynak kodu") }}</a>
@@ -172,4 +216,5 @@
 </div>
 {% endblock %}
 
-{% block scripts %}<script src="/static/js/system.js?v={{ asset_v() }}"></script><script src="/static/js/playit.js?v={{ asset_v() }}"></script><script src="/static/js/account.js?v={{ asset_v() }}"></script><script src="/static/js/update.js?v={{ asset_v() }}"></script>{% endblock %}
+{% block scripts %}<script src="/static/js/account.js?v={{ asset_v() }}"></script>
+{% if can(user_of(request), "admin") %}<script src="/static/js/system.js?v={{ asset_v() }}"></script><script src="/static/js/users.js?v={{ asset_v() }}"></script><script src="/static/js/playit.js?v={{ asset_v() }}"></script><script src="/static/js/update.js?v={{ asset_v() }}"></script>{% endif %}{% endblock %}

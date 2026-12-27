@@ -30,7 +30,7 @@
   {% endfor %}<link href="/static/css/components.css?v={{ asset_v() }}" rel="stylesheet">
   <link href="/static/css/custom.css?v={{ asset_v() }}" rel="stylesheet">
 </head>
-<body class="{{ 'embed' if embed else '' }}{{ ' bare' if bare else '' }}">
+<body class="{{ 'embed' if embed else '' }}{{ ' bare' if bare else '' }}" data-role="{{ (user_of(request) or {}).role }}">
   {% if bare %}
   <main class="auth-main">{{ self.content() }}</main>
   {% elif embed %}

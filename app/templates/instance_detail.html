@@ -3,8 +3,8 @@
 {% block title %}{{ inst["name"] }} · {{ brand.name }} {{ brand.accent_word }}{% endblock %}
 
 {% block content %}
-{% call page_header(inst["name"], inst["path"], inst["id"]) %}
-  <div class="power-group">
+{% call page_header(inst["name"], None, inst["id"]) %}
+  <div class="power-group" data-need="operate">
     <button class="btn btn-primary" data-action="start"><i class="bi bi-play-fill"></i> {{ _("Başlat") }}</button>
     <button class="btn btn-outline-secondary" data-action="stop"><i class="bi bi-stop-fill"></i> {{ _("Durdur") }}</button>
     <button class="btn btn-outline-secondary" data-action="restart" title="{{ _("Yeniden başlat") }}"><i class="bi bi-arrow-repeat"></i><span class="label"> {{ _("Yeniden başlat") }}</span></button>
@@ -14,14 +14,14 @@
 
 <nav class="instance-tabs" aria-label="{{ _("Sunucu araçları") }}">
   {% if inst["mc_version"] and inst["loader"] in ("paper", "fabric", "forge", "neoforge") %}
-  <a href="/instances/{{ inst['id'] }}/mods" data-modal="{{ _('Eklentiler') if inst["loader"] == 'paper' else _('Modlar') }} · {{ inst['name'] }}"><i class="bi bi-puzzle"></i> {{ _('Eklentiler') if inst["loader"] == 'paper' else _('Modlar') }}</a>
+  <a data-need="admin" href="/instances/{{ inst['id'] }}/mods" data-modal="{{ _('Eklentiler') if inst["loader"] == 'paper' else _('Modlar') }} · {{ inst['name'] }}"><i class="bi bi-puzzle"></i> {{ _('Eklentiler') if inst["loader"] == 'paper' else _('Modlar') }}</a>
   {% endif %}
   <a href="/instances/{{ inst['id'] }}/players" data-modal="{{ _("Oyuncular") }} · {{ inst['name'] }}" data-modal-reload="0"><i class="bi bi-people"></i> {{ _("Oyuncular") }}</a>
-  <a href="/instances/{{ inst['id'] }}/files" data-modal="{{ _("Dosyalar") }} · {{ inst['name'] }}" data-modal-reload="0"><i class="bi bi-folder2-open"></i> {{ _("Dosyalar") }}</a>
+  <a data-need="admin" href="/instances/{{ inst['id'] }}/files" data-modal="{{ _("Dosyalar") }} · {{ inst['name'] }}" data-modal-reload="0"><i class="bi bi-folder2-open"></i> {{ _("Dosyalar") }}</a>
   <a href="/instances/{{ inst['id'] }}/backups" data-modal="{{ _("Yedekler") }} · {{ inst['name'] }}" data-modal-reload="0"><i class="bi bi-archive"></i> {{ _("Yedekler") }}</a>
-  <a href="/instances/{{ inst['id'] }}/schedules" data-modal="{{ _("Zamanlama") }} · {{ inst['name'] }}" data-modal-reload="0"><i class="bi bi-clock-history"></i> {{ _("Zamanlama") }}</a>
-  <a href="/instances/{{ inst['id'] }}/properties" data-modal="server.properties · {{ inst['name'] }}" data-modal-reload="0"><i class="bi bi-file-earmark-text"></i> {{ _("server.properties") }}</a>
-  <a href="/instances/{{ inst['id'] }}/settings" data-modal="{{ _("Ayarlar") }} · {{ inst['name'] }}" data-modal-reload="1"><i class="bi bi-sliders"></i> {{ _("Ayarlar") }}</a>
+  <a data-need="admin" href="/instances/{{ inst['id'] }}/schedules" data-modal="{{ _("Zamanlama") }} · {{ inst['name'] }}" data-modal-reload="0"><i class="bi bi-clock-history"></i> {{ _("Zamanlama") }}</a>
+  <a data-need="admin" href="/instances/{{ inst['id'] }}/properties" data-modal="server.properties · {{ inst['name'] }}" data-modal-reload="0"><i class="bi bi-file-earmark-text"></i> {{ _("server.properties") }}</a>
+  <a data-need="admin" href="/instances/{{ inst['id'] }}/settings" data-modal="{{ _("Ayarlar") }} · {{ inst['name'] }}" data-modal-reload="1"><i class="bi bi-sliders"></i> {{ _("Ayarlar") }}</a>
 </nav>
 
 <div id="playit-strip" class="playit-strip mb-3" data-instance-id="{{ inst['id'] }}" hidden></div>
@@ -39,14 +39,14 @@
     <span class="text-body-secondary">
       {% if jar_info %}{{ jar_info.label or ('Paper ' ~ jar_info.version ~ ' · build #' ~ jar_info.build ~ ' (' ~ jar_info.channel ~ ')') }}{% else %}{{ _("Jar henüz indirilmedi (ilk başlatmada otomatik indirilir)") }}{% endif %}
     </span>
-    {% if not pack_source %}<button id="paper-update-btn" class="btn btn-sm btn-outline-secondary" type="button"><i class="bi bi-arrow-repeat"></i> {{ _("Jar'ı güncelle") }}</button>{% endif %}
+    {% if not pack_source %}<button data-need="admin" id="paper-update-btn" class="btn btn-sm btn-outline-secondary" type="button"><i class="bi bi-arrow-repeat"></i> {{ _("Jar'ı güncelle") }}</button>{% endif %}
   </div>
   {% endif %}
 
   {% if profile and profile.mods %}
   <div class="d-flex justify-content-between align-items-center mb-2 small">
     <span class="text-body-secondary">Modrinth: {{ _("profilde {n} eklenti", n=profile.mods|length) if inst["loader"] == "paper" else _("profilde {n} mod", n=profile.mods|length) }}{% if mods_info %} · {{ _("kurulu (bağımlılıklarla): {n}", n=mods_info.mods|length) }}{% else %} · {{ _("henüz kurulmadı (ilk başlatmada kurulur)") }}{% endif %}</span>
-    <button id="mods-update-btn" class="btn btn-sm btn-outline-secondary" type="button"><i class="bi bi-arrow-repeat"></i> {{ _("Modları güncelle") }}</button>
+    <button data-need="admin" id="mods-update-btn" class="btn btn-sm btn-outline-secondary" type="button"><i class="bi bi-arrow-repeat"></i> {{ _("Modları güncelle") }}</button>
   </div>
   {% endif %}
 
@@ -59,7 +59,7 @@
       {% elif pack and pack_pending %} · <span class="text-warning">{{ _("yeni sürüm başlatınca kurulacak") }}</span>{% endif %}
       <span id="pack-new" class="text-warning"></span>
     </span>
-    <a id="pack-open" class="btn btn-sm {{ 'btn-primary' if pack_manual else 'btn-outline-secondary' }}" href="/instances/{{ inst['id'] }}/pack" data-modal="{{ _('Paket') }} · {{ inst['name'] }}" data-modal-reload="1">{{ _("Dosyaları yükle") if pack_manual else _("Paket") }}</a>
+    <a data-need="admin" id="pack-open" class="btn btn-sm {{ 'btn-primary' if pack_manual else 'btn-outline-secondary' }}" href="/instances/{{ inst['id'] }}/pack" data-modal="{{ _('Paket') }} · {{ inst['name'] }}" data-modal-reload="1">{{ _("Dosyaları yükle") if pack_manual else _("Paket") }}</a>
   </div>
   {% endif %}
 
@@ -80,14 +80,14 @@
   <div id="crash-box"></div>
   <div id="console-output" class="console"></div>
 
-  <div class="input-group mt-2">
+  <div class="input-group mt-2" data-need="operate">
     <span class="input-group-text">&gt;</span>
     <input id="console-input" class="form-control font-monospace" placeholder="{{ _("Komut yaz (örn. list, say merhaba)") }}" autocomplete="off" disabled>
     <button id="console-send" class="btn btn-primary" disabled>{{ _("Gönder") }}</button>
   </div>
 </div>
 
-<form method="post" action="/instances/{{ inst['id'] }}/delete" class="mt-5"
+<form method="post" action="/instances/{{ inst['id'] }}/delete" class="mt-5" data-need="admin"
       data-confirm="{{ _('Sunucu panelden kaldırılsın mı? Dosyalar diskte kalır, silinmez.') }}" onsubmit="return confirm(this.dataset.confirm)">
   <button class="btn btn-sm btn-outline-danger" type="submit"><i class="bi bi-trash"></i> {{ _("Panelden kaldır") }}</button>
 </form>

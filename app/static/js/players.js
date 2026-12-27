@@ -28,7 +28,7 @@
     t.appendChild(el('span', '', name));
     if (extra) t.appendChild(el('span', 'small text-body-secondary ms-2', extra));
     li.appendChild(t);
-    buttons.forEach(([label, icon, act, cls, ask]) => {
+    if (document.body.dataset.role !== 'viewer') buttons.forEach(([label, icon, act, cls, ask]) => {
       const b = el('button', `btn btn-sm ${cls}`); b.type = 'button'; b.title = label;
       b.appendChild(el('i', 'bi ' + icon));
       b.addEventListener('click', () => run(act, name, ask));

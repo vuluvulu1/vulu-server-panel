@@ -1,6 +1,6 @@
 from fastapi.templating import Jinja2Templates
 
-from . import __version__, i18n, ui
+from . import __version__, i18n, permissions, ui
 from .config import BASE_DIR
 from .services.updater import updater
 
@@ -28,6 +28,8 @@ templates.env.globals.update(
     panel_update=lambda: updater.state["latest"] if updater.state["available"] else None,
     source_url=ui.SOURCE_URL,
     _=i18n.gettext,
+    user_of=permissions.current,
+    can=permissions.can,
     lang=i18n.get_lang,
     langs=i18n.LANGS,
     i18n_catalog=lambda: i18n.catalog(i18n.get_lang()),

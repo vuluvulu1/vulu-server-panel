@@ -10,7 +10,7 @@
 <div id="backups-root" data-instance-id="{{ inst['id'] }}">
   <div id="notes"></div>
 
-  <form id="create-form" class="card static mb-3" style="max-width: 760px" onsubmit="return false">
+  <form data-need="operate" id="create-form" class="card static mb-3" style="max-width: 760px" onsubmit="return false">
     <div class="card-body"><div class="row g-2 align-items-end">
       <div class="col-md-4">
         <label class="form-label" for="mode">{{ _("Yedek türü") }}</label>
@@ -29,7 +29,7 @@
     </div>
   </form>
 
-  <form id="limit-form" class="card static mb-3" style="max-width: 760px" onsubmit="return false">
+  <form data-need="admin" id="limit-form" class="card static mb-3" style="max-width: 760px" onsubmit="return false">
     <div class="card-body">
       <div class="d-flex flex-wrap align-items-center gap-3">
         <div class="form-check form-switch m-0">

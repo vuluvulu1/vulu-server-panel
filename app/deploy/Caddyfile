@@ -1,0 +1,6 @@
+# vulu panel için HTTPS. Caddy sertifikayı kendisi alır ve yeniler. app/deploy/kur.sh @DOMAIN@ ve @PORT@ yerlerini doldurur.
+@DOMAIN@ {
+	encode gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy 127.0.0.1:@PORT@
+}

@@ -2,7 +2,8 @@
   <a class="brand" href="/"><img class="brand-logo" src="/static/img/vl.svg" alt="">{{ brand.name }} <span class="accent">{{ brand.accent_word }}</span></a>
 
   <ul class="nav-list">
-    {% for item in nav_items %}
+    {% set u = user_of(request) %}
+    {% for item in nav_items if can(u, item.need or 'view') %}
     <li class="nav-item">
       {% if item.soon %}
         <span class="disabled"><i class="bi {{ item.icon }}"></i>{{ _(item.label) }}<span class="soon">{{ _("yakında") }}</span></span>
@@ -16,11 +17,11 @@
   </ul>
 
   {% set upd = panel_update() %}
-  {% if upd %}
+  {% if upd and can(user_of(request), 'admin') %}
   <a class="sidebar-update" href="/settings#update-card"><i class="bi bi-arrow-up-circle"></i> {{ _("Yeni sürüm: v{v}", v=upd) }}</a>
   {% endif %}
 
-  {% set u = request.scope.get("state", {}).get("user") %}
+  {% set u = user_of(request) %}
   {% if u %}
   <form method="post" action="/logout" class="sidebar-user">
     <span class="text-truncate"><i class="bi bi-person-circle"></i> {{ u.username }}</span>

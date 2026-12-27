@@ -51,7 +51,7 @@
         tr.appendChild(el('td', '', b.broken ? _t('bozuk') : b.mode === 'world' ? _t('Dünya') : b.mode === 'full' ? _t('Tam') : b.mode));
         tr.appendChild(el('td', 'small text-body-secondary', b.note.replace(/^auto:/, _t('otomatik: '))));
         tr.appendChild(el('td', 'text-end small', (b.size / 1048576).toFixed(1) + ' MB'));
-        const act = el('td', 'text-end text-nowrap');
+        const act = el('td', 'text-end text-nowrap'); act.dataset.need = 'admin';
         const dl = el('a', 'btn btn-sm btn-outline-secondary'); dl.title = _t('İndir'); dl.appendChild(el('i', 'bi bi-download'));
         dl.href = `/api/instances/${id}/backups/download?file=${encodeURIComponent(b.file)}`; act.appendChild(dl);
         const rs = el('button', 'btn btn-sm btn-outline-primary ms-1'); rs.type = 'button'; rs.title = stopped ? _t('Geri yükle') : _t('Önce sunucuyu durdur');
@@ -70,7 +70,7 @@
         });
         act.appendChild(del); tr.appendChild(act); body.appendChild(tr);
       });
-      if (j.job_id && !busy) watch(j.job_id, () => _t('İşlem tamamlandı.'));
+      if (j.job_id && !busy && document.body.dataset.role !== 'viewer') watch(j.job_id, () => _t('İşlem tamamlandı.'));
       setBusy(busy);
     } catch (e) { note('danger', String(e.message || e)); }
   }
