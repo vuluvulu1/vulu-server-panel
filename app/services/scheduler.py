@@ -60,9 +60,12 @@ class Scheduler:
             if s["id"] in self._running or not TIME_RE.match(s["time_hm"]) or not DAYS_RE.match(s["days"]):
                 continue
             h, m = map(int, s["time_hm"].split(":"))
-            target = now.replace(hour=h, minute=m, second=0, microsecond=0)
             lead = max(0, int(s["warn_minutes"])) if s["kind"] == "restart" else 0
-            start_at = target - dt.timedelta(minutes=lead)          # uyarılar hedeften önce başlar
+            # Uyarılar hedeften önce başlar; hedef gece yarısından hemen sonraysa bir önceki güne düşer
+            target = (now + dt.timedelta(minutes=lead)).replace(hour=h, minute=m, second=0, microsecond=0)
+            if target > now + dt.timedelta(minutes=lead):
+                target -= dt.timedelta(days=1)
+            start_at = target - dt.timedelta(minutes=lead)
             slot = target.strftime("%Y-%m-%d %H:%M")
             if str(target.isoweekday()) not in s["days"] or s["last_run"] == slot:
                 continue
@@ -116,7 +119,7 @@ class Scheduler:
             if delay < -30:
                 continue                                  # bu adım geçmiş
             await asyncio.sleep(max(0, delay))
-            await self._say(iid, f"Sunucu {w} dakika icinde yeniden baslatilacak.")
+            await self._say(iid, _t("Sunucu {w} dakika icinde yeniden baslatilacak.", w=w))
         delay = (target - dt.datetime.now()).total_seconds() - 10
         if delay > 0:
             await asyncio.sleep(delay)

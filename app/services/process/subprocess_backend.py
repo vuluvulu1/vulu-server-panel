@@ -22,6 +22,8 @@ BUFFER_LINES = 1000
 DONE = r"Done \(\d+[.,]\d+s\)!"
 SAVED = "All dimensions are saved"          # Minecraft'ın kapanırken yazdığı son kayıt satırı
 SAVED_GRACE = 15                           # sn: dünya kaydedildikten sonra Java'nın kapanması için
+CLOSING_RE = re.compile(r"\]: Stopping server$")                                              # düzgün kapanışta da çökmede de yazılır
+STOP_CMD_RE = re.compile(r"\]: (?:\[[^\[\]<>]{1,40}: )?Stopping the server\]?$")               # konsoldan ya da oyundan /stop
 STOP_MAX = 600                             # sn: kayıt sürse bile en uzun bekleme
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
@@ -58,6 +60,8 @@ class _Managed:
         self.started_at = proc.started_at
         self.last_line = 0.0                 # kapanırken: hâlâ iş yapıyor mu?
         self.saved_at = 0.0
+        self.closing = False                 # Minecraft kapanmaya başladı
+        self.watch: asyncio.Task | None = None
 
 
 class SubprocessBackend:
@@ -128,7 +132,7 @@ class SubprocessBackend:
     # ---------- başlat ----------
     async def start(self, inst: dict) -> None:
         iid = inst["id"]
-        if self.is_running(iid):
+        if self.is_running(iid) or iid in self._launching:
             raise ProcessError(_t("Sunucu zaten çalışıyor."))
 
         path = Path(inst["path"])
@@ -169,7 +173,7 @@ class SubprocessBackend:
         m = _Managed(proc, folder)
         self._procs[iid] = m
         for line in lines:
-            self._on_line(iid, line)
+            self._on_line(iid, line, m)
         proc.on_line = lambda line: self._on_line(iid, line, m)
         proc.on_ready = lambda: self._on_ready(iid)
         proc.on_exit = lambda: self._on_exit(iid, m, proc.code)
@@ -216,7 +220,10 @@ class SubprocessBackend:
             self._adopt(iid, proc, Path(inst["path"]), lines)
             if proc.alive:
                 self.set_status(iid, "stopping" if proc.stopping else "running" if proc.ready else "starting")
-                self._log(iid, _t("[panel] Panel yeniden açıldı; sunucu kapanmadan çalışmaya devam ediyor."))
+                if proc.stopping:
+                    self._watch(iid, self._procs[iid])
+                else:
+                    self._log(iid, _t("[panel] Panel yeniden açıldı; sunucu kapanmadan çalışmaya devam ediyor."))
         return resume
 
     def detach_all(self) -> None:
@@ -233,10 +240,17 @@ class SubprocessBackend:
     # ---------- olaylar ----------
     def _on_line(self, iid: int, line: str, m: _Managed | None = None) -> None:
         self._log(iid, ANSI_RE.sub("", line))
-        if m:
-            m.last_line = time.monotonic()
-            if m.proc.stopping and SAVED in line:
-                m.saved_at = m.last_line
+        if not m or not m.proc.alive:
+            return
+        m.last_line = time.monotonic()
+        if STOP_CMD_RE.search(line) and not m.proc.stopping:      # panelin düğmesiyle değil, /stop komutuyla kapatılıyor
+            m.proc.stopping = True
+            self.set_status(iid, "stopping")
+        if m.proc.stopping or CLOSING_RE.search(line):
+            m.closing = True
+            self._watch(iid, m)
+        if m.closing and SAVED in line:
+            m.saved_at = m.last_line
 
     def _on_ready(self, iid: int) -> None:
         if self._channel(iid).status == "starting":
@@ -278,19 +292,27 @@ class SubprocessBackend:
 
     # ---------- durdur / öldür ----------
     async def stop(self, iid: int, timeout: int = 60, limit: int = STOP_MAX) -> None:
-        """Düzgün durdurur. Sunucu `timeout` saniye boyunca hiçbir şey yazmazsa ya da dünyayı kaydettiği hâlde kapanmazsa
-        (bazı modlar Java'yı açık bırakır) süreç sonlandırılır; büyük bir dünya kaydedilirken kesilmez."""
+        """Düzgün durdurur; kapanana (ya da kapatılana) kadar bekler."""
         if iid in self._launching:
             self._launching[iid] = True
             return
         m = self._procs.get(iid)
         if not m or not m.proc.alive:
             return
-        m.proc.stopping = True
+        m.proc.stopping = m.closing = True
         self.set_status(iid, "stopping")
         m.proc.send(op="stop")
+        await self._wait_closed(iid, m, timeout, limit)
+
+    def _watch(self, iid: int, m: _Managed) -> None:
+        if not m.watch:
+            m.watch = asyncio.get_running_loop().create_task(self._wait_closed(iid, m))
+
+    async def _wait_closed(self, iid: int, m: _Managed, timeout: int = 60, limit: int = STOP_MAX) -> None:
+        """Kapanmakta olan sunucuyu bekler. `timeout` saniye boyunca hiçbir şey yazmazsa ya da dünyayı kaydettiği hâlde
+        kapanmazsa (bazı modlar Java'yı açık bırakır) süreci sonlandırır; büyük bir dünya kaydedilirken kesmez."""
         begin = time.monotonic()
-        while not await m.proc.wait(0.5):
+        while not await m.proc.wait(0.5) and self._procs.get(iid) is m:
             now = time.monotonic()
             if m.saved_at and now - m.saved_at > SAVED_GRACE:
                 self._log(iid, _t("[panel] Dünya kaydedildi ama bir mod Java'nın kapanmasını engelledi; süreç sonlandırılıyor."))
@@ -298,7 +320,11 @@ class SubprocessBackend:
                 self._log(iid, _t('[panel] {timeout} sn içinde kapanmadı, zorla sonlandırılıyor.', timeout=round(now - begin)))
             else:
                 continue
-            await self.kill(iid)
+            if m.proc.stopping:
+                await self.kill(iid)
+            else:                                    # çökerken takılmış: çökme sayılsın ki yeniden başlatılsın
+                await asyncio.to_thread(hosted.kill_tree, m.proc.pid)
+                await m.proc.wait(10)
             return
 
     async def kill(self, iid: int) -> None:

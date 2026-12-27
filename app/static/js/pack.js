@@ -8,7 +8,7 @@
   const prog = VuluProgress.attach('pack');
   const LOADERS = { vanilla: 'Vanilla', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge' };
   const TYPES = { beta: _t('beta'), alpha: _t('alfa'), archived: _t('arşiv') };
-  let state = null, versions = [], timer = null, watching = null;
+  let state = null, versions = [], timer = null, watching = null, listed = null;
 
   const note = (kind, text) => $('pack-notes').replaceChildren(...(text ? [el('div', `alert alert-${kind} py-2 small`, text)] : []));
   const fail = (e) => note('danger', String(e.message || e));
@@ -33,6 +33,7 @@
     if (h && h.icon) { $('pack-icon').src = h.icon; $('pack-icon').classList.remove('d-none'); $('pack-icon').onerror = () => $('pack-icon').classList.add('d-none'); }
     pendingRow(); manualCard(); rollbackCard(); lists();
     refreshButton();
+    if (listed !== null && listed !== (h ? h.version_id : '')) loadVersions();     // kurulum bitti: "kurulu" işareti yeni sürüme geçsin
     if (state.job_id) watch(state.job_id);
     else if (state.status === 'preparing') timer = setTimeout(load, 1500);
     else prog.hide();
@@ -124,6 +125,7 @@
     try { versions = (await api('/versions')).items; }
     catch (e) { sel.replaceChildren(el('option', '', _t('Sürümler alınamadı'))); note('warning', String(e.message || e)); return; }
     const have = state && state.installed && state.installed.version_id;
+    listed = have || '';
     const cur = versions.find(v => v.id === have);
     sel.replaceChildren(...versions.map(v => {
       const o = el('option', '', [v.number, TYPES[v.type] ? `(${TYPES[v.type]})` : '', v.mc ? `· MC ${v.mc}` : '', v.date ? '· ' + v.date.slice(0, 10) : '',
@@ -133,7 +135,7 @@
     }));
     const latest = versions.find(v => v.supported && v.type === 'release') || versions.find(v => v.supported);
     if (latest) sel.value = (cur && versions.indexOf(cur) < versions.indexOf(latest) ? cur : latest).id;
-    if (latest && have && latest.id !== have && !(cur && versions.indexOf(cur) < versions.indexOf(latest))) note('info', _t('Yeni sürüm var: {v}', { v: latest.number }));
+    if (latest && have && !state.pending && latest.id !== have && !(cur && versions.indexOf(cur) < versions.indexOf(latest))) note('info', _t('Yeni sürüm var: {v}', { v: latest.number }));
     refreshButton(); pendingRow();
   }
   function refreshButton() {

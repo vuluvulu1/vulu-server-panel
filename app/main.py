@@ -6,6 +6,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import BASE_DIR, INSTANCES_DIR
 from .services import resume
+from .services.clone import clean_leftovers
 from .services.restart import leave_running
 from .db import get_conn, init_db
 from .routers import auth as auth_router, panel as panel_router, backups, console, players, playit as playit_router, schedules, system, files, instances, java, loader, modpacks, mods, packs as packs_router, paper, profiles, settings
@@ -28,6 +29,7 @@ async def lifespan(app: FastAPI):
     with get_conn() as conn:     # doğrusu birazdan yazılır: çalışan sunuculara yeniden bağlanılır
         conn.execute("UPDATE instances SET status = 'stopped'")
     lost = await process_manager.reattach()
+    await asyncio.to_thread(clean_leftovers)
     stats.start()
     scheduler.start()
     await playit.autostart()

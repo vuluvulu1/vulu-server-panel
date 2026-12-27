@@ -22,6 +22,7 @@ def _confirm(request: Request, password: str) -> dict:
     if not auth.authenticate(u["username"], password):
         auth.limiter.fail("pw:" + ip)
         raise HTTPException(400, _t("Kendi parolanı doğru gir."))
+    auth.limiter.ok("pw:" + ip)
     return u
 
 

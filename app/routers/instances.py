@@ -11,7 +11,7 @@ from fastapi.responses import RedirectResponse
 from ..config import INSTANCES_DIR
 from ..security import validate_java_path, validate_jvm_args
 from ..db import used_ports, get_conn, get_instance
-from ..services.container import launcher, minecraft
+from ..services.container import jobs, launcher, minecraft
 from ..services.minecraft import LOADERS, McError
 from ..services.paper import PaperError, read_jar_info
 from ..services import packs as packsvc
@@ -334,6 +334,8 @@ async def delete_instance(iid: int):
         raise HTTPException(404, _t("Sunucu bulunamadı"))
     if pm.status(iid) in ("preparing", "starting", "running", "stopping"):
         raise HTTPException(409, _t("Çalışan sunucu silinemez. Önce durdur."))
+    if jobs.find_running_for(iid):
+        raise HTTPException(409, _t("Bu sunucu için başka bir işlem sürüyor; bitmesini bekle."))
     with get_conn() as conn:
         conn.execute("DELETE FROM instances WHERE id = ?", (iid,))
     # Dosyalar bilerek silinmiyor: dünya verisi kaybolmasın.

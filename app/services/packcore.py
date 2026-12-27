@@ -155,6 +155,20 @@ def read_pack_info(folder: Path) -> dict | None:
         return None
 
 
+def rename_owned(folder: Path, old: str, new: str, version: str | None = None) -> dict | None:
+    """Paketin bir modu elle güncellendi: kayıt yeni dosyayı göstermeli, yoksa paket güncellenince eskisi kaldırılamaz ve
+    aynı modun iki kopyası kalır. Değişen kaydın eski hâlini döner (geri alma için)."""
+    info = read_pack_info(folder) or {}
+    owned = info.get("owned") or {}
+    key = next((k for k in owned if k.lower() == old.lower()), None)
+    if key is None:
+        return None
+    was = owned.pop(key)
+    owned[new] = {**was, "v": was.get("v") or "" if version is None else version}
+    write_json(folder / MANIFEST, info)
+    return {"path": key, "v": was.get("v") or ""}
+
+
 def write_json(path: Path, data: dict) -> None:
     """Yarım yazılmış dosya bırakmaz."""
     tmp = path.with_name(path.name + ".part")
@@ -420,12 +434,13 @@ def apply(folder: Path, plan: dict, old: dict | None, progress=lambda pct, msg: 
             warnings.append(_t('Klasör dışına çıkan yol atlandı: {rel}', rel=rel))
             continue
         if not is_mod(rel):
-            digest = key
             if src.is_file():
                 digest = file_hash(src)
                 put(rel, digest, lambda tmp, s=src: shutil.copyfile(s, tmp))
             elif not dest.is_file():
                 raise JobError(_t("{rel}: hazırlanan dosya bulunamadı; kurulumu yeniden başlat.", rel=rel))
+            else:
+                digest = file_hash(dest)
             owned[rel] = {"h": digest, "p": f.get("project") or ""}
             counts["files"] += 1
             continue

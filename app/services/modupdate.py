@@ -25,7 +25,7 @@ from urllib.parse import urlparse
 from .download import download_file
 from .jobs import Job, JobError
 from .modrinth import CF_KEY, FILENAME, FILENAME_ANY, LOADER_FILTER, MANIFEST, ModManager, ModrinthError, read_mods_info, target_dir
-from .packcore import PackError, write_json
+from .packcore import PackError, rename_owned, write_json
 from ..i18n import _t
 
 OLD_DIR = ".vulu-old-mods"
@@ -160,7 +160,7 @@ class ModUpdater:
         old_dir = folder / OLD_DIR / stamp
         info = read_mods_info(folder)
         done, n = [], len(todo)
-        undo = {"files": [], "mods": {}}
+        undo = {"files": [], "mods": {}, "pack": []}
         for i, it in enumerate(todo):
             if not FILENAME.match(it["new_file"] or ""):
                 raise JobError(_t('{title}: geçersiz dosya adı.', title=it['title']))
@@ -189,6 +189,8 @@ class ModUpdater:
                     if m.get("filename") == base:
                         undo["mods"][k] = dict(m)
                         m.update(filename=it["new_file"], version=it["new"], version_id=it["new_id"], sha512=it["sha512"], **({"sha1": it["sha1"]} if cf else {}))
+            if target.name == "mods" and (was := rename_owned(folder, f"mods/{it['file'].removesuffix('.disabled')}", f"mods/{it['new_file']}", it["new"])):
+                undo["pack"].append({**was, "new": f"mods/{it['new_file']}"})
             write_json(old_dir / UNDO, undo)                 # her dosyadan sonra: yarıda kalan güncelleme de geri alınabilir
             if info:
                 write_json(folder / MANIFEST, info)
@@ -211,7 +213,7 @@ class ModUpdater:
                 continue
             files = [f for f in data.get("files", []) if FILENAME_ANY.match(str(f.get("old", ""))) and FILENAME_ANY.match(str(f.get("new", ""))) and (d / f["old"]).is_file()]
             if files:
-                return {"stamp": d.name, "count": len(files), "files": files, "mods": data.get("mods") or {}}
+                return {"stamp": d.name, "count": len(files), "files": files, "mods": data.get("mods") or {}, "pack": data.get("pack") or []}
         return None
 
     def undo(self, folder: Path, loader: str) -> int:
@@ -230,5 +232,7 @@ class ModUpdater:
                 if k in cur.get("mods", {}):
                     cur["mods"][k] = m
             write_json(folder / MANIFEST, cur)
+        for p in info["pack"]:
+            rename_owned(folder, p["new"], p["path"], p["v"])
         shutil.rmtree(src, ignore_errors=True)
         return info["count"]

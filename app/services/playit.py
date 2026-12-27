@@ -295,7 +295,10 @@ class PlayitManager:
     async def _reattach(self) -> bool:
         """Önceki panelden kalan playit hâlâ çalışıyorsa ona bağlanır (oyuncuların bağlantısı kopmaz)."""
         st = hosted.read_state(RUN_KEY)
-        if not st or "port" not in st or "exit" in st or (st.get("meta") or {}).get("sha256") != self.asset[1]:
+        if not st or "port" not in st or "exit" in st:
+            return False
+        if (st.get("meta") or {}).get("sha256") != self.asset[1]:      # panelle birlikte playit sürümü de değişmiş
+            await asyncio.to_thread(hosted.abandon, RUN_KEY)
             return False
         p = Hosted(RUN_KEY)
         try:

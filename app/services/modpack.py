@@ -4,6 +4,7 @@
 + overrides/ (+ server-overrides/) ayar klasörleri. Kurulumu packcore yapar; burada paket bulunur, okunur ve
 sunucuda çalışmayan (env.server=unsupported) dosyalar ayrılır. Hiçbir betik çalıştırılmaz.
 """
+import asyncio
 import json
 import re
 import zipfile
@@ -129,7 +130,7 @@ class ModrinthPacks:
     async def plan(self, job: Job, info: dict) -> dict:
         self.cache.mkdir(parents=True, exist_ok=True)
         path, f = self.cache / f"{info['version_id']}.mrpack", info["file"]
-        if not path.is_file() or file_hash(path, "sha512") != f["sha512"].lower():
+        if not path.is_file() or await asyncio.to_thread(file_hash, path, "sha512") != f["sha512"].lower():
             part = path.with_name(path.name + ".part")
             try:
                 await download_file(job, f["url"], part, expected_sha512=f["sha512"], size_hint=f["size"],

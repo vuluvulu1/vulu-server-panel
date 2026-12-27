@@ -19,7 +19,7 @@
         interaction: { mode: 'index', intersect: false },
         plugins: { legend: { labels: { boxWidth: 12 } } },
         scales: {
-          x: { ticks: { display: false } },
+          x: { ticks: { display: false, maxTicksLimit: 7, autoSkip: true } },
           y: { position: 'left', beginAtZero: true },
           y2: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false } },
         },

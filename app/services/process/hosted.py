@@ -69,9 +69,10 @@ def child_process(st: dict) -> psutil.Process | None:
 
 
 def runner_alive(st: dict) -> bool:
+    """Koşucu komut satırından tanınır. Açılış saatine bakılmaz: Linux'ta bilgisayarın saati sonradan düzeltilirse o da kayar."""
     try:
         p = psutil.Process(int(st["pid"]))
-        return p.status() != psutil.STATUS_ZOMBIE and 0 <= float(st["started"]) - p.create_time() + 2 < 120
+        return p.status() != psutil.STATUS_ZOMBIE and any(Path(a).name == RUNNER.name for a in p.cmdline())
     except (psutil.Error, KeyError, TypeError, ValueError):
         return False
 
@@ -87,6 +88,16 @@ def kill_tree(pid: int) -> None:
         root.kill()
     except psutil.Error:
         pass
+
+
+def abandon(key: str) -> None:
+    """Bağlanılamayan bir başlatma arkada sahipsiz program bırakmasın."""
+    st = read_state(key) or {}
+    if runner_alive(st):
+        kill_tree(int(st["pid"]))
+    if p := child_process(st):
+        kill_tree(p.pid)
+    forget(key)
 
 
 class Hosted:
@@ -141,8 +152,10 @@ class Hosted:
                 except OSError:
                     if "exit" in (read_state(key) or {}):      # hemen kapandı: satırları durum dosyasında
                         return h, h.finished(read_state(key))
+                    abandon(key)
                     raise HostError("no connection")
             await asyncio.sleep(0.05)
+        abandon(key)
         raise HostError("timeout")
 
     async def attach(self, st: dict) -> list[str]:

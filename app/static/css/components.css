@@ -506,6 +506,7 @@ body[data-role="viewer"] [data-need], body[data-role="operator"] [data-need="adm
   #console-root { display: flex; flex-direction: column; }
   .charts-row { order: 9; margin-top: 1rem; }
   .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .stat-grid > :last-child { grid-column: span 2; }
   .stat-tile { padding: .45rem .6rem; }
   .stat-label { font-size: .65rem; letter-spacing: 0; white-space: nowrap; }
   .stat-value { font-size: 1.05rem; line-height: 1.25; }
@@ -526,4 +527,6 @@ body[data-role="viewer"] [data-need], body[data-role="operator"] [data-need="adm
   .instance-tabs a { padding: .4rem .5rem; gap: .35rem; font-size: .86rem; }
   .stat-label { font-size: .68rem; letter-spacing: 0; }
 }
+/* nötr etiketler Bootstrap'in mavi grisi yerine temanın renkleriyle */
+.badge.text-bg-secondary { background: var(--surface-2) !important; color: var(--text-muted) !important; border: 1px solid var(--border); font-weight: 600; }
 .stat-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

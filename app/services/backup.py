@@ -56,6 +56,13 @@ def _rmtree(p: Path) -> None:
         shutil.rmtree(p, onerror=_force)
 
 
+def _size(p: Path) -> int:
+    try:
+        return p.stat().st_size
+    except OSError:
+        return 0
+
+
 class BackupManager:
     def __init__(self, base: Path, jobs: JobManager, pm) -> None:
         self.base, self.jobs, self.pm = base, jobs, pm
@@ -164,7 +171,7 @@ class BackupManager:
         files = self._collect(folder, mode)
         if not files:
             raise JobError(_t("Yedeklenecek dosya yok") + (_t(" (dünya klasörü bulunamadı; sunucu hiç başlatılmamış olabilir).") if mode == "world" else "."))
-        total = sum(p.stat().st_size for p in files) or 1
+        total = sum(_size(p) for p in files) or 1
         if total > MAX_TOTAL:
             raise JobError(_t("Sunucu klasörü çok büyük (64 GB üstü)."))
         free = shutil.disk_usage(self.base.parent if self.base.parent.exists() else folder).free
@@ -186,12 +193,14 @@ class BackupManager:
                     arc = p.relative_to(folder).as_posix()
                     try:
                         zf.write(p, arc)
+                    except FileNotFoundError:
+                        continue                               # çalışan sunucunun geçici dosyası bu arada silinmiş
                     except (PermissionError, OSError):
                         if p.name == "session.lock":
                             continue                           # sunucu çalışırken kilitli olabilir, gerekmez
                         raise
                     n += 1
-                    done += p.stat().st_size
+                    done += _size(p)
                     if n % 25 == 0 or n == len(files):
                         loop.call_soon_threadsafe(job.update, 3 + 95 * done / total, "zip", f"[{n}/{len(files)}] {arc[-80:]}")
                 zf.comment = json.dumps({"vulu": 1, "instance": inst["name"], "mode": mode, "note": note[:80],

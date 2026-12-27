@@ -32,6 +32,7 @@ if [ "$OWNER" = root ] || [ "$OWNER" = UNKNOWN ]; then
     chown -R "$OWNER": "$DIR"
     say "Panel '$OWNER' kullanıcısıyla çalışacak."
 fi
+cd "$DIR"                       # komutun yazıldığı klasörü (/root) bu kullanıcı okuyamayabilir
 as_owner() { runuser -u "$OWNER" -- "$@"; }
 
 # ---------- Python ve paketler ----------

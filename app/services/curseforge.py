@@ -324,7 +324,7 @@ class CurseForgePacks:
         f = info["file"]
         self.cache.mkdir(parents=True, exist_ok=True)
         path = self.cache / f"cf-{info['version_id']}.zip"
-        if not path.is_file() or file_hash(path) != _sha1(f):
+        if not path.is_file() or await asyncio.to_thread(file_hash, path) != _sha1(f):
             part = path.with_name(path.name + ".part")
             try:
                 await download_file(job, self.cf.urls(f)[0], part, expected_sha1=_sha1(f), size_hint=int(f.get("fileLength") or 0),

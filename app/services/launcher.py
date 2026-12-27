@@ -1,6 +1,7 @@
 """Bir instance'ı başlatma akışı. Eksik parçaları (Java, yükleyici jar'ı) sırayla kurar,
 ilerlemeyi konsola yayınlar, sonra sunucuyu başlatır."""
 import asyncio
+import logging
 from pathlib import Path
 
 import psutil
@@ -18,6 +19,7 @@ from .profiles import get_profile
 from .properties import prepare_runtime, update_properties
 from ..i18n import _t
 
+log = logging.getLogger("vulu.launcher")
 BUSY = ("preparing", "starting", "running", "stopping")
 
 
@@ -36,6 +38,7 @@ class InstanceLauncher:
         self.pm, self.java, self.installers, self.mods, self.packs, self.backups = pm, java, installers, mods, packs, backups
         self.minecraft = minecraft
         self._prep: dict[int, asyncio.Task] = {}
+        self._starting: set[int] = set()    # başlatma isteği işleniyor (aynı anda gelen ikinci istek geri çevrilir)
         self._notes: dict[int, str] = {}     # hazırlık başlarken konsola yazılacak panel notu
         self._crashes: dict[int, list[float]] = {}   # sunucu → son çökme zamanları (yeniden başlatma sınırı için)
         if hasattr(pm, "on_crash"):
@@ -209,9 +212,17 @@ class InstanceLauncher:
     # ---------- başlat ----------
     async def start(self, inst: dict) -> dict:
         iid = inst["id"]
-        if self.pm.status(iid) in BUSY:
+        if self.pm.status(iid) in BUSY or iid in self._starting:
             raise ProcessError(_t("Sunucu zaten çalışıyor ya da hazırlanıyor."))
         self.check_free(iid)
+        self._starting.add(iid)
+        try:
+            return await self._start(inst)
+        finally:
+            self._starting.discard(iid)
+
+    async def _start(self, inst: dict) -> dict:
+        iid = inst["id"]
         self._check_memory(inst)
         inst = await self._fix_java(inst)
         if iid not in self._notes and not inst.get("vulu_exclusive") and not (self._needs_java(inst) or self._needs_loader(inst) or self._needs_mods(inst) or packsvc.needs_install(inst)):
@@ -259,6 +270,7 @@ class InstanceLauncher:
         mgr = self._installer(inst)
         if not mgr:
             raise ProcessError(_t("Bu sunucunun jar'ı panel tarafından yönetilmiyor (yalnızca Paper ve Fabric)."))
+        self.check_free(iid)
         try:
             latest = await mgr.resolve(inst["mc_version"])
         except PaperError as e:
@@ -266,6 +278,8 @@ class InstanceLauncher:
         cur = read_jar_info(Path(inst["path"]))
         if cur and cur.get("build") == latest["build"] and not self._needs_loader(inst):
             return {"updated": False, "message": _t('Zaten güncel ({label}).', label=latest['label'])}
+        if self.pm.status(iid) in BUSY or iid in self._starting:       # sürüm sorulurken başlatılmış
+            raise ProcessError(_t("Güncellemek için önce sunucuyu durdur."))
         self.pm.set_status(iid, "preparing")
         self._prep[iid] = asyncio.create_task(self._prepare(inst, start=False, force_jar=True))
         return {"updated": True}
@@ -277,6 +291,7 @@ class InstanceLauncher:
             raise ProcessError(_t("Güncellemek için önce sunucuyu durdur."))
         if not self._profile_mods(inst)[1]:
             raise ProcessError(_t("Bu sunucunun profilinde Modrinth mod listesi yok."))
+        self.check_free(iid)
         self.pm.set_status(iid, "preparing")
         self._prep[iid] = asyncio.create_task(self._prepare(inst, start=False, force_mods=True))
         return {"updated": True}
@@ -454,13 +469,18 @@ class InstanceLauncher:
             pm.emit(iid, {"type": "progress_end"})
             pm.notify_error(iid, str(e))
             pm.set_status(iid, "stopped")
+        except Exception as e:                                 # beklenmeyen hata: sunucu "hazırlanıyor"da takılı kalmasın
+            log.exception("sunucu %s hazırlanamadı", iid)
+            pm.emit(iid, {"type": "progress_end"})
+            pm.notify_error(iid, _t('Beklenmeyen hata: {e}', e=e))
+            pm.set_status(iid, "stopped")
         finally:
             self._prep.pop(iid, None)
 
     # ---------- durdur / öldür / yeniden başlat ----------
     async def stop(self, iid: int, timeout: int = 60) -> None:
         task = self._prep.get(iid)
-        if task and not task.done():        # hazırlık sırasında "Durdur" = iptal
+        if task and not task.done() and self.pm.status(iid) == "preparing":        # hazırlık sırasında "Durdur" = iptal
             task.cancel()
             await asyncio.wait({task})
             return
@@ -468,7 +488,7 @@ class InstanceLauncher:
 
     async def kill(self, iid: int) -> None:
         task = self._prep.get(iid)
-        if task and not task.done():
+        if task and not task.done() and self.pm.status(iid) == "preparing":
             await self.stop(iid)
             return
         await self.pm.kill(iid)
@@ -483,7 +503,8 @@ class InstanceLauncher:
         await self.start(inst)
 
     async def shutdown(self) -> None:
-        for t in list(self._prep.values()):
-            t.cancel()
+        for iid, t in list(self._prep.items()):
+            if self.pm.status(iid) == "preparing":     # süreci açılmakta olan sunucu yarıda bırakılmaz (sahipsiz kalırdı)
+                t.cancel()
         if self._prep:
             await asyncio.wait(list(self._prep.values()))

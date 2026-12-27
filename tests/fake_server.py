@@ -21,6 +21,16 @@ for line in sys.stdin:
             print("[12:00:00] [Server thread/INFO]: ThreadedAnvilChunkStorage: All dimensions are saved")
             time.sleep(60)
         sys.exit(0)
+    if c == "op-stop":                                # oyundan /stop, ardından Java takılı kalır
+        print("[12:00:00] [Server thread/INFO]: [jeb_: Stopping the server]")
+        print("[12:00:00] [Server thread/INFO]: Stopping server")
+        print("[12:00:00] [Server thread/INFO]: ThreadedAnvilChunkStorage: All dimensions are saved")
+        time.sleep(60)
+    if c == "crash-hang":                             # çöktü, kaydetti ama Java takılı kaldı
+        print("[12:00:00] [Server thread/ERROR]: Encountered an unexpected exception")
+        print("[12:00:00] [Server thread/INFO]: Stopping server")
+        print("[12:00:00] [Server thread/INFO]: ThreadedAnvilChunkStorage: All dimensions are saved")
+        time.sleep(60)
     if c == "crash":
         print("java.lang.RuntimeException: patladı")
         sys.exit(3)

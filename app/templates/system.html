@@ -15,8 +15,8 @@
         <div class="small mb-2">{{ _("Giriş yapan:") }} <strong id="acc-user">…</strong></div>
         <form id="pw-form" class="row g-2" onsubmit="return false">
           <div class="col-12"><input class="form-control form-control-sm" type="password" id="pw-cur" placeholder="{{ _("Mevcut parola") }}" autocomplete="current-password" maxlength="256" required></div>
-          <div class="col-sm-6"><input class="form-control form-control-sm" type="password" id="pw-new" placeholder="{{ _("Yeni parola (en az 10)") }}" autocomplete="new-password" minlength="10" maxlength="256" required></div>
-          <div class="col-sm-6"><input class="form-control form-control-sm" type="password" id="pw-new2" placeholder="{{ _("Yeni parola (tekrar)") }}" autocomplete="new-password" minlength="10" maxlength="256" required></div>
+          <div class="col-sm-6 col-lg-12"><input class="form-control form-control-sm" type="password" id="pw-new" placeholder="{{ _("Yeni parola (en az 10)") }}" autocomplete="new-password" minlength="10" maxlength="256" required></div>
+          <div class="col-sm-6 col-lg-12"><input class="form-control form-control-sm" type="password" id="pw-new2" placeholder="{{ _("Yeni parola (tekrar)") }}" autocomplete="new-password" minlength="10" maxlength="256" required></div>
           <div class="col-12 d-flex flex-wrap gap-2">
             <button class="btn btn-sm btn-primary" type="submit">{{ _("Parolayı değiştir") }}</button>
             <button class="btn btn-sm btn-outline-secondary" type="button" id="logout-others">{{ _("Diğer oturumları kapat") }}</button>
@@ -191,7 +191,7 @@
     <div class="card-body pb-0">{{ progress_panel("java") }}</div>
     <div class="card-body p-0"><div class="table-responsive">
       <table class="table align-middle mb-0 mods-table">
-        <thead><tr><th>{{ _("Sürüm") }}</th><th>{{ _("Paket") }}</th><th class="text-end">{{ _("Boyut") }}</th><th>{{ _("Kullanan sunucular") }}</th><th></th></tr></thead>
+        <thead><tr><th>{{ _("Sürüm") }}</th><th>{{ _("Java paketi") }}</th><th class="text-end">{{ _("Boyut") }}</th><th>{{ _("Kullanan sunucular") }}</th><th></th></tr></thead>
         <tbody id="java-body"><tr><td colspan="5" class="text-body-secondary">{{ _("Yükleniyor…") }}</td></tr></tbody>
       </table>
     </div></div>

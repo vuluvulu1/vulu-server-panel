@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "components/ui.html" import page_header, progress_panel, wizard_back %}
+{% block title %}{{ _("Yeni sunucu") }} · {{ brand.name }} {{ brand.accent_word }}{% endblock %}
 
 {% block content %}
 {% set embed = request.query_params.get("embed") == "1" %}

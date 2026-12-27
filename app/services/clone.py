@@ -16,9 +16,17 @@ from .jobs import Job, JobError, JobManager
 from .properties import update_properties
 from ..i18n import _t
 
-NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
+TMP_PREFIX = ".kopya-"
 SKIP_TOP = EXCLUDE_TOP | {".vulu-old-mods", ".vulu-old-config"}
 NOT_COPIED = {"id", "name", "path", "port", "rcon_port", "rcon_password", "status", "created_at"}
+
+
+def clean_leftovers() -> None:
+    """Panel kopyalama sürerken kapanmışsa yarım kalan geçici klasörü siler."""
+    for p in INSTANCES_DIR.glob(TMP_PREFIX + "*"):
+        if p.is_dir() and not p.is_symlink():
+            shutil.rmtree(p, ignore_errors=True)
 
 
 class Cloner:
@@ -44,7 +52,7 @@ class Cloner:
     async def _run(self, job: Job, inst: dict, name: str, port: int, worlds: bool) -> dict:
         if self.pm.status(inst["id"]) not in ("stopped", "crashed"):
             raise JobError(_t("Kopyalamak için önce sunucuyu durdur."))
-        src, dest, tmp = Path(inst["path"]), INSTANCES_DIR / name, INSTANCES_DIR / f".kopya-{uuid.uuid4().hex[:12]}"
+        src, dest, tmp = Path(inst["path"]), INSTANCES_DIR / name, INSTANCES_DIR / f"{TMP_PREFIX}{uuid.uuid4().hex[:12]}"
         loop = asyncio.get_running_loop()
         try:
             await asyncio.to_thread(self._copy, job, src, tmp, worlds, loop)

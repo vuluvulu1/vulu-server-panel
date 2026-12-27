@@ -8,7 +8,7 @@ import pytest
 from conftest import jar, make_instance, make_zip, run, sha1, sha512
 from app.db import get_instance
 from app.services import packcore, packs as packsvc, vuluapi
-from app.services.container import backups, jobs, launcher, packs, process_manager as pm
+from app.services.container import backups, jobs, launcher, modupdater, packs, process_manager as pm
 
 PACK = "a" * 24
 CDN = "https://cdn.modrinth.com/data"
@@ -478,3 +478,47 @@ def test_modrinth_pack_update_from_old_panel_record(fabric):
 ])
 def test_safe_rel(path, ok):
     assert bool(packcore.safe_rel(path)) is ok
+
+
+# ---------------------------------------------------------------- tek tek güncellenmiş paket modu
+def test_individually_updated_pack_mod_is_not_duplicated(fabric):
+    inst, root, a, _b = _installed_v1(fabric)
+    a15 = jar("a", version="1.5")
+    v = lambda i, d, n: {"id": i, "project_id": "A", "version_number": i, "version_type": "release",
+                         "files": [{"primary": True, "filename": n, "url": f"{CDN}/A/versions/{i}/{n}", "size": len(d), "hashes": {"sha512": sha512(d)}}]}
+    fabric.on(r"/version_files$", {sha512(a): v("1", a, "a.jar")}, "POST")
+    fabric.on(r"/version_files/update$", {sha512(a): v("15", a15, "a-1.5.jar")}, "POST")
+    fabric.file(f"{CDN}/A/versions/15/a-1.5.jar", a15)
+
+    def apply():
+        async def go():
+            j = modupdater.ensure_apply_job(get_instance(inst["id"]), ["a.jar"])
+            async for _ in j.watch():
+                pass
+            assert j.status == "done", j.error
+        run(go())
+    owned = lambda: packcore.read_pack_info(root)["owned"]
+    apply()
+    assert names(inst) == ["a-1.5.jar", "b.jar", "benim.jar"] and owned()["mods/a-1.5.jar"]["v"] == "15" and "mods/a.jar" not in owned()
+    modupdater.undo(root, "fabric")
+    assert names(inst) == ["a.jar", "b.jar", "benim.jar"] and owned()["mods/a.jar"]["v"] == "1" and "mods/a-1.5.jar" not in owned()
+    apply()
+    a2 = jar("a", version="2")
+    m2 = mod("a", a2, file="a-2", ver="2"); m2["url"] = f"{CDN}/A/versions/V2/a-2.jar"
+    fabric.file(m2["url"], a2)
+    vulu_pack(fabric, 2, [m2], {"config/a.txt": "2"})
+    assert update(inst, "r2")["updated"]
+    assert names(inst) == ["a-2.jar", "benim.jar"]
+
+
+# ---------------------------------------------------------------- hazırlık sırasında beklenmeyen durumlar
+def test_unexpected_error_does_not_leave_server_preparing(fabric, monkeypatch):
+    inst, _root, _a, _b = _installed_v1(fabric)
+    vulu_pack(fabric, 2, [])
+
+    async def boom(*_a, **_k):
+        raise PermissionError("dosya kilitli")
+    monkeypatch.setattr(launcher, "_before_pack", boom)
+    update(inst, "r2")
+    assert pm.status(inst["id"]) == "stopped" and not launcher._prep
+    assert get_instance(inst["id"])["status"] == "stopped"

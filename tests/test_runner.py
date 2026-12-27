@@ -248,3 +248,72 @@ def test_stop_waits_for_save_but_not_for_hung_java(fake_java, monkeypatch):
         await until(lambda: pm.status(iid) == "stopped")
         assert time.monotonic() - t < 6 and any("Dünya kaydedildi" in x for x in pm.history(iid))
     run(go())
+
+
+def test_hung_shutdown_outside_the_panel_button(monkeypatch):
+    """/stop oyundan yazılınca ya da sunucu çökünce de takılı kalan Java kapatılır; çöken sunucu çökmüş sayılır."""
+    monkeypatch.setattr(sb, "SAVED_GRACE", 1)
+    inst = make_instance()
+    iid = inst["id"]
+
+    async def go():
+        pm = await started(inst)
+        seen = []
+        pm.on_crash = lambda *a: seen.append(a)
+        await pm.send_command(iid, "op-stop")
+        await until(lambda: pm.status(iid) == "stopping")
+        await until(lambda: pm.status(iid) == "stopped")
+        assert not seen
+        pm = await started(inst)
+        pm.on_crash = lambda *a: seen.append(a)
+        await pm.send_command(iid, "crash-hang")
+        await until(lambda: pm.status(iid) == "crashed")
+        assert seen == [(iid, False)]
+    run(go())
+
+
+def test_reattach_while_stopping(fake_java, monkeypatch):
+    monkeypatch.setattr(sb, "SAVED_GRACE", 1)
+    inst = make_instance()
+    iid = inst["id"]
+
+    async def go():
+        fake_java.append("--hang")
+        pm = await started(inst)
+        pm._procs[iid].proc.send(op="stop")
+        await until(lambda: any("All dimensions" in x for x in pm.history(iid)))
+        pm.detach_all()
+        pm2 = SubprocessBackend()
+        assert await pm2.reattach() == [] and pm2.status(iid) == "stopping"
+        await until(lambda: pm2.status(iid) == "stopped")
+    run(go())
+
+
+def test_clock_change_does_not_lose_servers():
+    """Bilgisayarın saati sonradan düzeltilince durum dosyasındaki başlangıç zamanı tutmaz; sunucu yine de tanınmalı."""
+    inst = make_instance()
+    iid = inst["id"]
+
+    async def go():
+        pm = await started(inst)
+        pid = pm.pid(iid)
+        pm.detach_all()
+        path = hosted.state_file(str(iid))
+        path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "started": time.time() - 90000}), encoding="utf-8")
+        pm2 = SubprocessBackend()
+        assert await pm2.reattach() == [] and pm2.pid(iid) == pid
+        await pm2.stop(iid)
+    run(go())
+
+
+def test_two_start_requests_at_once():
+    inst = make_instance()
+    iid = inst["id"]
+
+    async def go():
+        pm = SubprocessBackend()
+        res = await asyncio.gather(pm.start(inst), pm.start(inst), return_exceptions=True)
+        assert sum(isinstance(r, ProcessError) for r in res) == 1
+        await until(lambda: pm.status(iid) == "running")
+        await pm.stop(iid)
+    run(go())

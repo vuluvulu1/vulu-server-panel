@@ -3,7 +3,9 @@
 {% block title %}{{ _("Paket") }} · {{ inst["name"] }}{% endblock %}
 
 {% block content %}
-{% if request.query_params.get("embed") != "1" %}{{ page_header("Paket", inst["name"]) }}{% endif %}
+{% if request.query_params.get("embed") != "1" %}{% call page_header(_("Paket") ~ " · " ~ inst["name"]) %}
+  <a class="btn btn-outline-secondary back-link" href="/instances/{{ inst['id'] }}"><i class="bi bi-arrow-left"></i> {{ _("Sunucuya dön") }}</a>
+{% endcall %}{% endif %}
 <div id="pack-root" data-instance-id="{{ inst['id'] }}">
   <div id="pack-notes"></div>
 

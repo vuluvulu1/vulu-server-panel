@@ -138,6 +138,7 @@ async def change_password(request: Request, b: PasswordBody):
     if not auth.authenticate(u["username"], b.current):
         auth.limiter.fail("pw:" + ip)
         raise HTTPException(400, _t("Mevcut parola yanlış."))
+    auth.limiter.ok("pw:" + ip)
     if p := auth.password_problem(b.new, u["username"]):
         raise HTTPException(400, p)
     auth.set_password(u["id"], b.new)
