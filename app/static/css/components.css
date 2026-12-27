@@ -521,3 +521,9 @@ body[data-role="viewer"] [data-need], body[data-role="operator"] [data-need="adm
   body.embed .app-main { padding: 1rem; }
   .btn-sm { min-height: 2.1rem; }
 }
+@media (min-width: 769px) and (max-width: 1250px) {
+  .instance-tabs { gap: .1rem; }
+  .instance-tabs a { padding: .4rem .5rem; gap: .35rem; font-size: .86rem; }
+  .stat-label { font-size: .68rem; letter-spacing: 0; }
+}
+.stat-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
