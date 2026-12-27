@@ -228,3 +228,23 @@ def test_wrong_token_gets_nothing():
             assert (hosted.state_file(str(inst["id"])).stat().st_mode & 0o777) == 0o600
         await pm.stop(inst["id"])
     run(go())
+
+
+def test_stop_waits_for_save_but_not_for_hung_java(fake_java, monkeypatch):
+    monkeypatch.setattr(sb, "SAVED_GRACE", 1)
+    inst = make_instance()
+    iid = inst["id"]
+
+    async def go():
+        fake_java.append("--slow-save")
+        pm = await started(inst)
+        await pm.stop(iid, timeout=2)                                          # kayıt 3 sn sürer ama çıktı sürdüğü için kesilmez
+        await until(lambda: pm.status(iid) == "stopped")
+        assert "Saving chunks for level 5" in pm.history(iid) and not any("sonlandırılıyor" in x for x in pm.history(iid))
+        fake_java[:] = ["--hang"]
+        pm = await started(inst)
+        t = time.monotonic()
+        await pm.stop(iid)
+        await until(lambda: pm.status(iid) == "stopped")
+        assert time.monotonic() - t < 6 and any("Dünya kaydedildi" in x for x in pm.history(iid))
+    run(go())

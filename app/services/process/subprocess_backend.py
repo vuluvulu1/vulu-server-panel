@@ -6,6 +6,7 @@ panel düzgün kapatılırken sunucuları da durdurur; panel çökerse koşucu 1
 """
 import asyncio
 import re
+import time
 from collections import deque
 from pathlib import Path
 
@@ -19,6 +20,9 @@ from ...i18n import _t
 
 BUFFER_LINES = 1000
 DONE = r"Done \(\d+[.,]\d+s\)!"
+SAVED = "All dimensions are saved"          # Minecraft'ın kapanırken yazdığı son kayıt satırı
+SAVED_GRACE = 15                           # sn: dünya kaydedildikten sonra Java'nın kapanması için
+STOP_MAX = 600                             # sn: kayıt sürse bile en uzun bekleme
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
@@ -52,6 +56,8 @@ class _Managed:
         self.proc = proc
         self.folder = folder
         self.started_at = proc.started_at
+        self.last_line = 0.0                 # kapanırken: hâlâ iş yapıyor mu?
+        self.saved_at = 0.0
 
 
 class SubprocessBackend:
@@ -164,7 +170,7 @@ class SubprocessBackend:
         self._procs[iid] = m
         for line in lines:
             self._on_line(iid, line)
-        proc.on_line = lambda line: self._on_line(iid, line)
+        proc.on_line = lambda line: self._on_line(iid, line, m)
         proc.on_ready = lambda: self._on_ready(iid)
         proc.on_exit = lambda: self._on_exit(iid, m, proc.code)
         if not proc.alive:
@@ -225,8 +231,12 @@ class SubprocessBackend:
             m.proc.send(op="grace", s=hosted.grace())
 
     # ---------- olaylar ----------
-    def _on_line(self, iid: int, line: str) -> None:
+    def _on_line(self, iid: int, line: str, m: _Managed | None = None) -> None:
         self._log(iid, ANSI_RE.sub("", line))
+        if m:
+            m.last_line = time.monotonic()
+            if m.proc.stopping and SAVED in line:
+                m.saved_at = m.last_line
 
     def _on_ready(self, iid: int) -> None:
         if self._channel(iid).status == "starting":
@@ -267,7 +277,9 @@ class SubprocessBackend:
         return self._channel(iid).last_crash
 
     # ---------- durdur / öldür ----------
-    async def stop(self, iid: int, timeout: int = 60) -> None:
+    async def stop(self, iid: int, timeout: int = 60, limit: int = STOP_MAX) -> None:
+        """Düzgün durdurur. Sunucu `timeout` saniye boyunca hiçbir şey yazmazsa ya da dünyayı kaydettiği hâlde kapanmazsa
+        (bazı modlar Java'yı açık bırakır) süreç sonlandırılır; büyük bir dünya kaydedilirken kesilmez."""
         if iid in self._launching:
             self._launching[iid] = True
             return
@@ -277,9 +289,17 @@ class SubprocessBackend:
         m.proc.stopping = True
         self.set_status(iid, "stopping")
         m.proc.send(op="stop")
-        if not await m.proc.wait(timeout):
-            self._log(iid, _t('[panel] {timeout} sn içinde kapanmadı, zorla sonlandırılıyor.', timeout=timeout))
+        begin = time.monotonic()
+        while not await m.proc.wait(0.5):
+            now = time.monotonic()
+            if m.saved_at and now - m.saved_at > SAVED_GRACE:
+                self._log(iid, _t("[panel] Dünya kaydedildi ama bir mod Java'nın kapanmasını engelledi; süreç sonlandırılıyor."))
+            elif now - begin > limit or now - max(begin, m.last_line) > timeout:
+                self._log(iid, _t('[panel] {timeout} sn içinde kapanmadı, zorla sonlandırılıyor.', timeout=round(now - begin)))
+            else:
+                continue
             await self.kill(iid)
+            return
 
     async def kill(self, iid: int) -> None:
         if iid in self._launching:
@@ -296,7 +316,7 @@ class SubprocessBackend:
         await self.start(inst)
 
     async def stop_all(self, timeout: int = 30) -> None:
-        await asyncio.gather(*(self.stop(i, timeout) for i in list(self._procs)), return_exceptions=True)
+        await asyncio.gather(*(self.stop(i, timeout, timeout) for i in list(self._procs)), return_exceptions=True)
 
     # ---------- komut ----------
     async def send_command(self, iid: int, command: str) -> None:

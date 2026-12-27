@@ -13,6 +13,13 @@ for line in sys.stdin:
     c = line.strip()
     if c == "stop":
         print("Saving worlds")
+        if "--slow-save" in sys.argv:                 # büyük dünya: uzun sürer ama yazmaya devam eder
+            for i in range(6):
+                time.sleep(0.5)
+                print("Saving chunks for level", i)
+        if "--hang" in sys.argv:                      # dünya kaydedildi, bir mod Java'yı açık bıraktı
+            print("[12:00:00] [Server thread/INFO]: ThreadedAnvilChunkStorage: All dimensions are saved")
+            time.sleep(60)
         sys.exit(0)
     if c == "crash":
         print("java.lang.RuntimeException: patladı")

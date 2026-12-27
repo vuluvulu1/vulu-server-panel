@@ -29,7 +29,7 @@ Güncel sürüm: **v0.5.0**.
 | Release paketi (`tools/build_release.py`, vulu imzalı) | ✅ |
 | Giriş sistemi, ev ağından erişim | ✅ |
 | Kullanıcılar ve roller | ✅ |
-| CurseForge ve FTB paketleri, paket güncelleme/geri alma | 🔶 FTB kurulumu gerçek ortamda doğrulandı; CurseForge doğrulama bekliyor |
+| CurseForge ve FTB paketleri, paket güncelleme/geri alma | 🔶 FTB kurulumu ve sunucunun açılması gerçek ortamda doğrulandı; CurseForge doğrulama bekliyor |
 | Android telefonda çalıştırma (Termux) | ⏳ sırada |
 | Linux hizmeti ve HTTPS (`app/deploy/kur.sh`) | 🔶 yazıldı, gerçek sunucuda doğrulama bekliyor |
 
