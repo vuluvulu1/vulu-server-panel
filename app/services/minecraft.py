@@ -19,6 +19,7 @@ class McError(Exception):
     pass
 
 
+LOADER_NAMES = {"vanilla": "Vanilla", "paper": "Paper", "fabric": "Fabric", "forge": "Forge", "neoforge": "NeoForge"}
 LOADERS = ("vanilla", "paper", "fabric", "forge", "neoforge")
 
 

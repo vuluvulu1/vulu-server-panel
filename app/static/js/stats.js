@@ -7,7 +7,7 @@
 
   function fmtUptime(s) {
     const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
-    return d ? `${d}g ${h}s` : h ? `${h}s ${m}dk` : `${m}dk ${s % 60}sn`;
+    return d ? _t('{d}g {h}s', { d, h }) : h ? _t('{h}s {m}dk', { h, m }) : _t('{m}dk {s}sn', { m, s: s % 60 });
   }
 
   function make(canvasId, defs) {
@@ -35,7 +35,7 @@
   function restyle() {   // renkler tema değişkenlerinden okunur → tema değişince grafikler de uyar
     const text = css('--text-muted'), grid = css('--border');
     [res, play].forEach(ch => {
-      ch.data.datasets.forEach(ds => { ds.borderColor = css(ds._color); });
+      ch.data.datasets.forEach(ds => { ds.borderColor = ds.backgroundColor = css(ds._color); });
       ch.options.plugins.legend.labels.color = text;
       Object.values(ch.options.scales).forEach(sc => {
         sc.grid = { ...sc.grid, color: grid };

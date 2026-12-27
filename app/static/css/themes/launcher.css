@@ -1,0 +1,25 @@
+/* name: Launcher | mode: dark */
+/* vulu Launcher'ın renkleri: sade koyu gri zemin, açık gri yazı, tek turuncu vurgu. */
+[data-theme="launcher"] {
+  --bg: #141414;
+  --surface: #1a1a1a;
+  --surface-2: #222222;
+  --border: #2c2c2c;
+  --text: #e6e6e6;
+  --text-muted: #9a9a9a;
+
+  --accent: #e8973a;
+  --accent-hover: #f0a54d;
+  --accent-contrast: #1a1007;
+  --accent-rgb: 232, 151, 58;
+  --console-bg: #0f0f0f;
+
+  --success: #7fb069;
+  --warning: #f0c04d;
+  --danger: #e07a63;
+
+  --radius: 10px;
+  --radius-sm: 6px;
+  --card-hover-shadow: none;
+  --heading-weight: 700;
+}

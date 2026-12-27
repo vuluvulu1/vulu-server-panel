@@ -250,7 +250,7 @@ async def create_instance(
 
     if not errors:
         with get_conn() as conn:
-            if conn.execute("SELECT 1 FROM instances WHERE port = ?", (port_i,)).fetchone():
+            if port_i in used_ports():
                 errors.append(_t('{port_i} portunu başka bir sunucu kullanıyor.', port_i=port_i))
 
     if errors:

@@ -78,7 +78,7 @@ class LocalGuardMiddleware:
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 1008})
             else:
-                await PlainTextResponse("Yasak", status_code=403)(scope, receive, send)
+                await PlainTextResponse(_t("Bu adresten erişime izin yok. Paneli bir alan adıyla açıyorsan adı Ayarlar > Panel ayarları > Gelişmiş bölümüne ekle."), status_code=403)(scope, receive, send)
             return
 
         async def send_with_headers(message):

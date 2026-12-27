@@ -7,7 +7,7 @@
   const HELP = {
     admin: _t('Yönetici her şeyi yapabilir: sunucu ekler ve siler, dosyaları, modları, panel ayarlarını ve kullanıcıları yönetir.'),
     operator: _t('Operatör sunucuyu başlatıp durdurur, konsola komut yazar, oyuncuları yönetir ve yedek alır. Dosyalara, modlara ve ayarlara giremez.'),
-    viewer: _t('İzleyici yalnızca bakar: durum, konsol çıktısı, oyuncular ve yedek listesi.'),
+    viewer: _t('Gözlemci yalnızca bakar: durum, konsol çıktısı, oyuncular ve yedek listesi.'),
   };
   let data = null, editing = null;
 

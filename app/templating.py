@@ -1,6 +1,7 @@
 from fastapi.templating import Jinja2Templates
 
 from . import __version__, i18n, permissions, ui
+from .services.minecraft import LOADER_NAMES
 from .config import BASE_DIR
 from .services.updater import updater
 
@@ -30,6 +31,7 @@ templates.env.globals.update(
     _=i18n.gettext,
     user_of=permissions.current,
     can=permissions.can,
+    loader_name=lambda v: LOADER_NAMES.get(v or "", v or "?"),
     lang=i18n.get_lang,
     langs=i18n.LANGS,
     i18n_catalog=lambda: i18n.catalog(i18n.get_lang()),

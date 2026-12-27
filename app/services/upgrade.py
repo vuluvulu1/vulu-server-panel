@@ -15,7 +15,7 @@ from pathlib import Path
 from ..db import update_instance
 from .backup import world_dirs
 from .jobs import Job, JobError
-from .minecraft import McError
+from .minecraft import LOADER_NAMES, McError
 from .modrinth import CF_KEY, FILENAME_ANY, LOADER_FILTER, MANIFEST, SLUG, read_mods_info, target_dir
 from .modupdate import OLD_DIR
 from .packcore import write_json
@@ -25,7 +25,7 @@ from .properties import read_properties
 from ..i18n import _t
 
 NOTE = "auto:surum-oncesi"
-NAMES = {"vanilla": "Vanilla", "paper": "Paper", "fabric": "Fabric", "forge": "Forge", "neoforge": "NeoForge"}
+NAMES = LOADER_NAMES
 
 
 def vtuple(v: str) -> tuple:

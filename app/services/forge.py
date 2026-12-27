@@ -152,7 +152,7 @@ class ForgeManager:
         kind, digest = await self._checksum(info["url"])
         part = self.cache / (info["name"] + ".part")
         try:
-            await download_file(job, info["url"], part, start_pct=3, span_pct=92, label=f"{self.name} kurucusu",
+            await download_file(job, info["url"], part, start_pct=3, span_pct=92, label=_t("{name} kurucusu", name=self.name),
                                 expected_sha256=digest if kind == "sha256" else "",
                                 expected_sha1=digest if kind == "sha1" else "")
             with open(part, "rb") as f:

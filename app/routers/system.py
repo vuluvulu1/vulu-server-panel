@@ -36,7 +36,7 @@ async def overview():
         size = await asyncio.to_thread(S.dir_size, S.java_dir(j["major"]))
         runtimes.append({"major": j["major"], "version": j.get("version"), "vendor": j.get("vendor"), "image_type": j.get("image_type"),
                          "installed_at": j.get("installed_at"), "size": size, "used_by": use.get(j["major"], [])})
-    installing = [int(j.key.split("-")[1]) for j in jobs._jobs.values() if j.status == "running" and (j.key or "").startswith("java-")]
+    installing = [int(j.key.split("-")[1]) for j in jobs.running() if (j.key or "").startswith("java-")]
     return {"disk": disk, "java": runtimes, "cache": await asyncio.to_thread(S.cache_overview),
             "installing": installing, "missing_for": {str(k): v for k, v in use.items() if not java.find(k)}}
 
@@ -72,7 +72,7 @@ class CacheBody(BaseModel):
 
 @router.post("/api/system/cache/clear")
 async def cache_clear(b: CacheBody):
-    if any(j.status == "running" and j.kind in ("vanilla", "paper", "fabric", "forge", "neoforge", "modpack", "upgrade") for j in jobs._jobs.values()):
+    if any(j.kind in ("vanilla", "paper", "fabric", "forge", "neoforge", "modpack", "upgrade") for j in jobs.running()):
         raise HTTPException(409, _t("Şu an bir indirme/kurulum sürüyor; bitince tekrar dene."))
     try:
         n = await asyncio.to_thread(S.clear_cache, b.kind)

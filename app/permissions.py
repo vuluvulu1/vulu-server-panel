@@ -1,8 +1,8 @@
 """Roller ve izinler.
 
   Yönetici (admin)    : her şey.
-  Operatör (operator) : izleyicinin gördükleri + sunucuyu başlatma/durdurma, konsola komut, oyuncular, yedek alma.
-  İzleyici (viewer)   : durum, konsol çıktısı, oyuncular ve yedek listesi; hiçbir şeyi değiştiremez.
+  Operatör (operator) : gözlemcinin gördükleri + sunucuyu başlatma/durdurma, konsola komut, oyuncular, yedek alma.
+  Gözlemci (viewer)   : durum, konsol çıktısı, oyuncular ve yedek listesi; hiçbir şeyi değiştiremez.
 
 Yönetici dışındakiler yalnızca aşağıda adı geçen adreslere girebilir. Yeni eklenen bir adres listeye yazılmadıkça yalnızca
 yöneticiye açıktır. Dosyalar, server.properties ve yedek indirme bilerek listede yok: RCON parolası ve oyuncu bilgileri içerirler.
@@ -11,7 +11,7 @@ yöneticiye açıktır. Dosyalar, server.properties ve yedek indirme bilerek lis
 import json
 import re
 
-ROLES = {"admin": "Yönetici", "operator": "Operatör", "viewer": "İzleyici"}
+ROLES = {"admin": "Yönetici", "operator": "Operatör", "viewer": "Gözlemci"}
 LEVEL = {"viewer": 1, "operator": 2, "admin": 3}
 NEED = {"view": 1, "operate": 2, "admin": 3}
 
