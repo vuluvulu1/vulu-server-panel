@@ -143,7 +143,7 @@ def used_ports() -> set[int]:
 
 def update_instance(instance_id: int, **fields) -> None:
     allowed = {"rcon_port", "rcon_password", "launch_type", "jar_file", "args_file", "port", "ram_mb", "jvm_preset", "jvm_args", "java_path", "java_major", "backup_limit", "mc_version", "vulu_exclusive", "vulu_prev_props", "vulu_pack_revision",
-               "loader", "modpack_provider", "modpack_slug", "modpack_version", "vulu_pack_id", "pack_options"}          # sütun adları beyaz listeden (SQL enjeksiyonu yok)
+               "loader", "profile_id", "modpack_provider", "modpack_slug", "modpack_version", "vulu_pack_id", "pack_options"}          # sütun adları beyaz listeden (SQL enjeksiyonu yok)
     bad = set(fields) - allowed
     if bad:
         raise ValueError(f"izin verilmeyen sütun: {bad}")

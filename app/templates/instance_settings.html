@@ -81,16 +81,17 @@
 
   <div class="card static mt-4" style="max-width: 760px" id="upgrade-card" data-loader="{{ inst['loader'] or 'vanilla' }}" data-current="{{ inst['mc_version'] or '' }}">
     <div class="card-body">
-      <h2 class="h6">{{ _("Minecraft sürümü") }}</h2>
+      <h2 class="h6">{{ _("Minecraft sürümü ve yükleyici") }}</h2>
       {% if inst['modpack_slug'] or inst['vulu_pack_id'] %}
         <p class="small text-body-secondary mb-0">{{ _("Bu sunucu bir paketten kuruldu (MC {mc}). Minecraft sürümünü ve yükleyiciyi paket belirler; Paket penceresinden başka bir paket sürümüne geçebilirsin.", mc=inst['mc_version']) }}</p>
       {% else %}
+      <p class="small mb-2">{{ _("Şu an:") }} <strong>{{ loaders.get(inst['loader'] or 'vanilla', inst['loader']) }} {{ inst['mc_version'] or _('bilinmiyor') }}</strong></p>
       <div class="d-flex flex-wrap align-items-center gap-2">
-        <span class="small">{{ _("Şu an:") }} <strong>{{ inst['mc_version'] or 'bilinmiyor' }}</strong> · {{ inst['loader'] or 'vanilla' }}</span>
-        <select class="form-select form-select-sm" id="up-version" style="width: auto; min-width: 160px"><option value="">{{ _("Yükleniyor…") }}</option></select>
-        <button id="up-btn" class="btn btn-sm btn-outline-primary" type="button" {{ '' if stopped else 'disabled' }}><i class="bi bi-arrow-up-circle"></i> {{ _("Sürümü değiştir") }}</button>
+        <select class="form-select form-select-sm w-auto" id="up-loader" aria-label="{{ _("Yükleyici") }}">{% for k, n in loaders.items() %}<option value="{{ k }}" {{ 'selected' if k == (inst['loader'] or 'vanilla') else '' }}>{{ n }}</option>{% endfor %}</select>
+        <select class="form-select form-select-sm w-auto" id="up-version" aria-label="{{ _("Minecraft sürümü") }}"><option value="">{{ _("Yükleniyor…") }}</option></select>
+        <button id="up-btn" class="btn btn-sm btn-outline-primary" type="button" {{ '' if stopped else 'disabled' }}><i class="bi bi-arrow-up-circle"></i> {{ _("Değiştir") }}</button>
       </div>
-      <div class="form-text">{{ _("İşlemden önce otomatik olarak <strong>tam yedek</strong> alınır. Ardından Java yeni sürüme göre seçilir, Modrinth'ten kurulan modlar yeni sürüme uygun olanlarla değiştirilir ve sunucu dosyası ilk başlatmada indirilir. Elle eklediğin modların yeni sürümle uyumunu kendin kontrol etmelisin.")|safe }}</div>
+      <div class="form-text">{{ _("İşlemden önce otomatik olarak <strong>tam yedek</strong> alınır. Java yeni sürüme göre seçilir, panelden kurduğun modlar yeni sürüme uygun olanlarla değiştirilir ve sunucu dosyası ilk başlatmada indirilir. Yalnızca sürüm değişiyorsa elle eklediğin modlara dokunulmaz; yükleyici değişiyorsa bütün modlar kenara alınır.")|safe }}</div>
       <div class="mt-2">{{ progress_panel("up") }}</div>
       {% endif %}
     </div>
@@ -109,6 +110,20 @@
         </div>
       </div>
       <div class="form-text">{{ _("Oyundaki sunucu listesinde görünen resim. Seçtiğin görsel ortasından kare kırpılıp 64×64 PNG'ye çevrilir; oyunda görünmesi için sunucuyu yeniden başlat.") }}</div>
+    </div>
+  </div>
+
+  <div class="card static mt-4" style="max-width: 760px">
+    <div class="card-body">
+      <h2 class="h6">{{ _("Sunucuyu kopyala") }}</h2>
+      <p class="small text-body-secondary mb-2">{{ _("Aynı mod ve ayarlarla ikinci bir sunucu oluşturur; örneğin bir güncellemeyi önce kopyada denemek için. Zamanlamalar ve yedekler kopyalanmaz.") }}</p>
+      <div class="d-flex flex-wrap align-items-end gap-2">
+        <div><label class="form-label small mb-1" for="clone-name">{{ _("Yeni ad") }}</label><input class="form-control form-control-sm" id="clone-name" value="{{ clone_name }}" maxlength="32"></div>
+        <div style="width: 7rem"><label class="form-label small mb-1" for="clone-port">{{ _("Port") }}</label><input class="form-control form-control-sm" id="clone-port" value="{{ clone_port }}" inputmode="numeric"></div>
+        <button id="clone-btn" class="btn btn-sm btn-outline-primary" type="button" {{ '' if stopped else 'disabled' }}><i class="bi bi-copy"></i> {{ _("Kopyala") }}</button>
+      </div>
+      <div class="form-check mt-2"><input class="form-check-input" type="checkbox" id="clone-worlds" checked><label class="form-check-label small" for="clone-worlds">{{ _("Dünyayı da kopyala (işareti kaldırırsan yeni bir dünya oluşur)") }}</label></div>
+      <div class="mt-2">{{ progress_panel("clone") }}</div>
     </div>
   </div>
 

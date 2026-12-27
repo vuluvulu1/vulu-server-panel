@@ -13,12 +13,13 @@ from pydantic import BaseModel, Field
 
 from ..config import INSTANCES_DIR
 from ..db import get_conn, get_instance, update_instance
-from ..routers.instances import NAME_RE, JAR_RE, _sys_ram_gb, parse_ram_mb
+from ..routers.instances import NAME_RE, JAR_RE, _next_free_port, _pack_server_name, _sys_ram_gb, parse_ram_mb
 from ..security import validate_java_path, validate_jvm_args
-from ..services.container import jobs, launcher, minecraft, upgrader
+from ..services.container import cloner, jobs, launcher, minecraft, upgrader
 from ..services.jobs import JobError
 from ..services.jvm import PRESETS, validate_args_file
 from ..services.minecraft import McError
+from ..services.upgrade import NAMES as LOADER_NAMES
 from ..services.propschema import GROUPS, MANAGED, validate_value
 from ..services.properties import read_properties, update_properties
 from ..templating import templates
@@ -49,7 +50,8 @@ async def settings_page(request: Request, iid: int):
     if mode not in JAVA_MODES:
         mode = "auto"
     return templates.TemplateResponse(request, "instance_settings.html", {
-        "inst": inst, "presets": PRESETS, "sys_ram_gb": _sys_ram_gb(), "java_mode": mode, "stopped": launcher.pm.status(iid) in STOPPED})
+        "inst": inst, "presets": PRESETS, "sys_ram_gb": _sys_ram_gb(), "java_mode": mode, "stopped": launcher.pm.status(iid) in STOPPED,
+        "loaders": LOADER_NAMES, "clone_name": _pack_server_name(inst["name"]), "clone_port": _next_free_port()})
 
 
 class SettingsBody(BaseModel):
@@ -217,7 +219,7 @@ async def destroy(iid: int, b: DestroyBody):
     _stopped(iid)
     if b.confirm_name != inst["name"]:
         raise HTTPException(400, _t("Yazdığın ad sunucu adıyla eşleşmiyor."))
-    if any(j.status == "running" and j.key and j.key.endswith(f"-{iid}") for j in jobs._jobs.values()):
+    if jobs.find_running_for(iid):
         raise HTTPException(409, _t("Bu sunucu için bir kurulum/indirme sürüyor; bitmesini bekle."))
     folder, root = Path(inst["path"]).resolve(), INSTANCES_DIR.resolve()
     if folder.parent != root or not NAME_RE.match(folder.name):      # yalnızca instances/<ad> doğrudan alt klasörü silinir
@@ -289,6 +291,7 @@ async def icon_delete(iid: int):
 # ---------------- Minecraft sürümünü değiştir ----------------
 class UpgradeBody(BaseModel):
     mc_version: str = Field(max_length=40)
+    loader: str | None = Field(None, max_length=20)
     confirm_downgrade: bool = False
 
 
@@ -296,7 +299,7 @@ class UpgradeBody(BaseModel):
 async def upgrade_check(iid: int, b: UpgradeBody):
     inst = _inst(iid)
     try:
-        return await upgrader.check(inst, b.mc_version)
+        return await upgrader.check(inst, b.mc_version, b.loader)
     except JobError as e:
         raise HTTPException(400, str(e))
 
@@ -305,12 +308,32 @@ async def upgrade_check(iid: int, b: UpgradeBody):
 async def upgrade_start(iid: int, b: UpgradeBody):
     inst = _inst(iid)
     _stopped(iid)
-    if any(j.status == "running" and (j.key or "").endswith(f"-{iid}") for j in jobs._jobs.values()):
+    if jobs.find_running_for(iid):
         raise HTTPException(409, _t("Bu sunucu için başka bir işlem sürüyor; bitmesini bekle."))
     try:
-        plan = await upgrader.check(inst, b.mc_version)
+        plan = await upgrader.check(inst, b.mc_version, b.loader)
     except JobError as e:
         raise HTTPException(400, str(e))
     if plan["downgrade"] and not b.confirm_downgrade:
         raise HTTPException(400, _t("Daha eski bir sürüme geçiş dünyayı bozabilir; onaylaman gerekiyor."))
-    return {"job_id": upgrader.ensure_job(inst, b.mc_version).id}
+    return {"job_id": upgrader.ensure_job(inst, b.mc_version, b.loader).id}
+
+
+# ---------------- sunucuyu kopyala ----------------
+class CloneBody(BaseModel):
+    name: str = Field(max_length=32)
+    port: int
+    worlds: bool = True
+
+
+@router.post("/api/instances/{iid}/clone")
+async def clone(iid: int, b: CloneBody):
+    inst = _inst(iid)
+    if launcher.pm.status(iid) not in STOPPED:
+        raise HTTPException(409, _t("Kopyalamak için önce sunucuyu durdur."))
+    if jobs.find_running_for(iid):
+        raise HTTPException(409, _t("Bu sunucu için başka bir işlem sürüyor; bitmesini bekle."))
+    try:
+        return {"job_id": cloner.ensure_job(inst, b.name.strip(), b.port, b.worlds).id}
+    except JobError as e:
+        raise HTTPException(400, str(e))

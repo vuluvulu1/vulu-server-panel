@@ -105,34 +105,49 @@
     catch (e) { note('danger', String(e.message || e)); }
   });
 
-  // ---------- Minecraft sürümünü değiştir ----------
-  const upCard = $('upgrade-card'), upSel = $('up-version'), upBtn = $('up-btn');
+  // ---------- Minecraft sürümünü / yükleyiciyi değiştir ----------
+  const upCard = $('upgrade-card'), upSel = $('up-version'), upBtn = $('up-btn'), upLoader = $('up-loader');
   if (upSel) {
-    const cur = upCard.dataset.current, loader = upCard.dataset.loader;
-    (async () => {
+    const cur = upCard.dataset.current, curLoader = upCard.dataset.loader;
+    const loaderName = (k) => [...upLoader.options].find(o => o.value === k)?.text || k;
+    let my = 0;
+    async function versions() {
+      const run = ++my, loader = upLoader.value;
+      upSel.replaceChildren(new Option(_t('Yükleniyor…'), ''));
       try {
         const r = await fetch('/api/minecraft/versions?loader=' + encodeURIComponent(loader));
         const j = await r.json(); if (!r.ok) throw new Error(j.detail || _t('Hata'));
-        upSel.replaceChildren(new Option(_t('— Yeni sürüm seç —'), ''));
-        j.versions.forEach(v => { if (v.id !== cur) upSel.appendChild(new Option(v.id + (v.id === j.latest ? _t('  (en yeni)') : ''), v.id)); });
-      } catch (e) { upSel.replaceChildren(new Option(_t('Sürüm listesi alınamadı'), '')); }
-    })();
+        if (run !== my) return;
+        upSel.replaceChildren(new Option(_t('— Sürüm seç —'), ''));
+        j.versions.forEach(v => { if (loader !== curLoader || v.id !== cur) upSel.appendChild(new Option(v.id + (v.id === j.latest ? _t('  (en yeni)') : ''), v.id)); });
+        if (loader !== curLoader && j.versions.some(v => v.id === cur)) upSel.value = cur;      // yükleyici değişiyorsa aynı sürümde kalmak en güvenlisi
+      } catch (e) { if (run === my) upSel.replaceChildren(new Option(_t('Sürüm listesi alınamadı'), '')); }
+    }
+    upLoader.addEventListener('change', versions);
+    versions();
     const upProg = VuluProgress.attach('up');
     upBtn.addEventListener('click', async () => {
-      const v = upSel.value; if (!v) { note('warning', _t('Önce yeni bir sürüm seç.')); return; }
+      const v = upSel.value, body = { mc_version: v, loader: upLoader.value };
+      if (!v) { note('warning', _t('Önce bir sürüm seç.')); return; }
       let plan;
-      try { plan = await post('upgrade/check', { mc_version: v }); } catch (e) { note('danger', String(e.message || e)); return; }
-      const lines = [`Minecraft ${plan.old || '?'} → ${plan.new}`, '', _t('Yapılacaklar:'), _t('• Önce tam yedek alınacak'),
-        plan.custom_java ? _t('• Java: özel yol kullanılıyor (değişmeyecek; uyumlu olduğundan emin ol)') : _t("• Java {java_major} kullanılacak", {java_major: plan.java_major}),
+      try { plan = await post('upgrade/check', body); } catch (e) { note('danger', String(e.message || e)); return; }
+      const lines = [`${loaderName(plan.loader_old)} ${plan.old || '?'} → ${loaderName(plan.loader)} ${plan.new}`, '', _t('Yapılacaklar:'), _t('• Önce tam yedek alınacak'),
+        plan.custom_java ? _t('• Java: özel yol kullanılıyor (değişmeyecek; uyumlu olduğundan emin ol)') : _t('• Java {java_major} kullanılacak', { java_major: plan.java_major }),
         _t('• Sunucu dosyası yeni sürüme göre ilk başlatmada indirilecek')];
-      if (plan.managed_mods) lines.push(_t("• Modrinth'ten kurulan {managed_mods} mod yeni sürüme göre güncellenecek (sürümü olmayanlar kaldırılır)", {managed_mods: plan.managed_mods}));
-      if (plan.manual_count) lines.push(_t("• DİKKAT: elle eklenmiş {manual_count} mod dosyası değişmeyecek, uyumlu olmayabilir", {manual_count: plan.manual_count}));
+      if (plan.loader_change) {
+        if (plan.managed_mods + plan.manual_count) lines.push(_t('• Kurulu {n} mod/eklenti dosyası .vulu-old-mods klasörüne taşınacak (yeni yükleyicide çalışmazlar)', { n: plan.managed_mods + plan.manual_count }));
+        if (plan.managed_mods) lines.push(_t('• Panelden kurduğun modların yeni yükleyiciye uygun sürümü varsa kurulacak'));
+        if (plan.manual_count) lines.push(_t('⚠ Modların eklediği blok ve eşyalar, mod yeniden kurulmazsa dünyadan silinir.'));
+      } else {
+        if (plan.managed_mods) lines.push(_t('• Panelden kurulan {managed_mods} mod yeni sürüme göre güncellenecek (sürümü olmayanlar kaldırılır)', { managed_mods: plan.managed_mods }));
+        if (plan.manual_count) lines.push(_t('• DİKKAT: elle eklenmiş {manual_count} mod dosyası değişmeyecek, uyumlu olmayabilir', { manual_count: plan.manual_count }));
+      }
       if (plan.downgrade) lines.push('', _t('⚠ DAHA ESKİ bir sürüme geçiyorsun. Minecraft dünyaları eski sürüme düşürülmeyi desteklemez; dünya bozulabilir. Yedekten geri dönebilirsin.'));
       lines.push('', _t('Devam edilsin mi?'));
       if (!confirm(lines.join('\n'))) return;
       upBtn.disabled = true;
       try {
-        const r = await post('upgrade/start', { mc_version: v, confirm_downgrade: !!plan.downgrade });
+        const r = await post('upgrade/start', { ...body, confirm_downgrade: !!plan.downgrade });
         VuluProgress.watchJob(r.job_id, (s) => {
           upProg.show(s);
           if (s.status === 'running') return;
@@ -140,7 +155,7 @@
           if (s.status === 'done') {
             const w = (s.result && s.result.mod_warnings) || [];
             VuluModal.changed();
-            VuluModal.toast(_t("Sürüm {v} olarak değiştirildi. Sunucuyu başlatınca yeni dosyalar indirilecek.", {v}) + (w.length ? _t(" ({length} mod uyarısı)", {length: w.length}) : ''), 'success');
+            VuluModal.toast(_t('{l} {v} seçildi. Sunucuyu başlatınca yeni dosyalar indirilecek.', { l: loaderName(plan.loader), v }) + (w.length ? _t(' ({length} mod uyarısı)', { length: w.length }) : ''), 'success');
             if (w.length) note('warning', _t('Mod uyarıları: ') + w.join(' · '));
             else setTimeout(() => location.reload(), 1500);
           } else note('danger', s.error || _t('Sürüm değiştirilemedi.'));
@@ -148,4 +163,20 @@
       } catch (e) { upBtn.disabled = false; note('danger', String(e.message || e)); }
     });
   }
+
+  // ---------- kopyala ----------
+  const cloneBtn = $('clone-btn'), cloneProg = VuluProgress.attach('clone');
+  cloneBtn.addEventListener('click', async () => {
+    cloneBtn.disabled = true;
+    try {
+      const r = await post('clone', { name: $('clone-name').value.trim(), port: Number($('clone-port').value) || 0, worlds: $('clone-worlds').checked });
+      VuluProgress.watchJob(r.job_id, (s) => {
+        cloneProg.show(s);
+        if (s.status === 'running') return;
+        cloneBtn.disabled = false;
+        if (s.status === 'done') { try { sessionStorage.setItem('vulu-toast', JSON.stringify({ text: _t('{name} oluşturuldu.', { name: s.result.name }), kind: 'success' })); } catch (x) {} VuluModal.navigateTop('/instances/' + s.result.id); }
+        else note('danger', s.error || _t('Kopyalanamadı.'));
+      });
+    } catch (e) { cloneBtn.disabled = false; note('danger', String(e.message || e)); }
+  });
 })();

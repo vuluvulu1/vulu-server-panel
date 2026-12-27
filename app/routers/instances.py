@@ -10,7 +10,7 @@ from fastapi.responses import RedirectResponse
 
 from ..config import INSTANCES_DIR
 from ..security import validate_java_path, validate_jvm_args
-from ..db import get_conn, get_instance
+from ..db import used_ports, get_conn, get_instance
 from ..services.container import launcher, minecraft
 from ..services.minecraft import LOADERS, McError
 from ..services.paper import PaperError, read_jar_info
@@ -72,9 +72,8 @@ def _ctx(values: dict, errors: list[str]) -> dict:
 
 
 def _next_free_port() -> int:
-    with get_conn() as conn:
-        row = conn.execute("SELECT MAX(port) AS p FROM instances").fetchone()
-    return (row["p"] + 1) if row["p"] else 25565
+    taken = used_ports()
+    return next(p for p in range(25565, 65536) if p not in taken)
 
 
 # ---------- sayfalar ----------

@@ -46,6 +46,9 @@ scheduler = Scheduler(launcher, backups, process_manager)
 from .upgrade import Upgrader  # noqa: E402
 
 upgrader = Upgrader(installers, minecraft, backups, mods, jobs, process_manager)
+from .clone import Cloner  # noqa: E402
+
+cloner = Cloner(jobs, process_manager)
 from ..config import MOJANG_PROFILE_API  # noqa: E402
 from .players import PlayerManager  # noqa: E402
 
