@@ -35,9 +35,32 @@
       d.appendChild(mk('div', 'fw-semibold small', f.title));
       d.appendChild(mk('div', 'small', f.detail));
       d.appendChild(mk('div', 'small text-body-secondary', _t('Öneri: ') + f.fix));
+      if (f.mods && f.mods.length) {
+        const row = mk('div', 'd-flex flex-wrap gap-2 mt-1');
+        f.mods.forEach(m => {
+          const b = mk('button', 'btn btn-sm btn-outline-danger'); b.type = 'button';
+          b.append(mk('i', 'bi bi-slash-circle me-1'), document.createTextNode(_t('{file} kapat', { file: m.file })));
+          b.addEventListener('click', () => disableMod(m, b));
+          row.appendChild(b);
+        });
+        d.appendChild(row);
+      }
       box.appendChild(d);
     });
     crashBox.appendChild(box);
+  }
+
+  // Çökmeye yol açan modu kapat; dosya silinmez, Modlar penceresinden yeniden açılabilir
+  async function disableMod(m, btn) {
+    btn.disabled = true;
+    try {
+      const r = await fetch(`/api/instances/${id}/mods/toggle`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename: m.file, enabled: false }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : (_t('Hata ') + r.status));
+      btn.replaceChildren(document.createTextNode(_t('{file} kapatıldı ✓', { file: m.file })));
+      btn.className = 'btn btn-sm btn-outline-secondary';
+      VuluModal.toast(_t('Mod kapatıldı. Sunucuyu yeniden başlatıp dene.'), 'success');
+    } catch (e) { btn.disabled = false; VuluModal.toast(String(e.message || e), 'danger'); }
   }
 
   let stick = true;

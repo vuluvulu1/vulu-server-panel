@@ -4,30 +4,64 @@
 {% block title %}{{ noun }} · {{ inst["name"] }}{% endblock %}
 
 {% block content %}
-{% call page_header(noun ~ " · " ~ inst["name"], "MC " ~ inst["mc_version"] ~ " · " ~ inst["loader"] ~ " · Modrinth") %}
+{% call page_header(noun ~ " · " ~ inst["name"], "MC " ~ inst["mc_version"] ~ " · " ~ inst["loader"]) %}
   <a class="btn btn-outline-secondary back-link" href="/instances/{{ inst['id'] }}"><i class="bi bi-arrow-left"></i> {{ _("Sunucuya dön") }}</a>
 {% endcall %}
 
-<div id="mods-root" data-instance-id="{{ inst['id'] }}" data-noun="{{ noun }}">
+<div id="mods-root" data-instance-id="{{ inst['id'] }}" data-noun="{{ noun }}" data-pack="{{ '1' if from_pack else '' }}">
   <div id="mod-notes" class="mb-3"></div>
   <div id="mod-check" class="mb-3"></div>
 
+  {# yapımcısı başka programlara indirtmeyen modlar #}
+  <div id="mod-manual" class="card static mb-3 d-none"><div class="card-body">
+    <h2 class="h6 mb-1"><i class="bi bi-hand-index"></i> <span id="mod-manual-title"></span></h2>
+    <p class="small text-body-secondary mb-2">{{ _("Yapımcıları başka programların indirmesine izin vermiyor. Bağlantıdan indirip aşağıdaki alana bırak; panel dosyayı tanır ve yerine koyar.") }}</p>
+    <ul id="mod-manual-list" class="manual-list mt-0"></ul>
+    <button id="mod-manual-cancel" class="btn btn-sm btn-outline-secondary mt-2" type="button">{{ _("Vazgeç") }}</button>
+  </div></div>
+
   <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-    <h2 class="h5 m-0">{{ _("Kurulu eklentiler") if paper else _("Kurulu modlar") }}</h2>
-    <button id="upd-check" class="btn btn-sm btn-outline-primary" type="button"><i class="bi bi-arrow-repeat"></i> {{ _("Güncellemeleri denetle") }}</button>
+    <h2 class="h5 m-0">{{ _("Kurulu eklentiler") if paper else _("Kurulu modlar") }} <span id="mod-count" class="text-body-secondary small fw-normal"></span></h2>
+    <div class="d-flex flex-wrap gap-2">
+      <button id="upd-undo" class="btn btn-sm btn-outline-secondary d-none" type="button"><i class="bi bi-arrow-counterclockwise"></i> <span></span></button>
+      <button id="upd-check" class="btn btn-sm btn-outline-primary" type="button"><i class="bi bi-arrow-repeat"></i> {{ _("Güncellemeleri denetle") }}</button>
+    </div>
   </div>
   <div id="upd-box"></div>
-  <div class="card static mb-4"><div class="card-body p-0">
-    <div class="table-responsive">
+
+  <div class="card static mb-3"><div class="card-body p-0">
+    <div class="mods-tools">
+      <input id="mod-filter" class="form-control form-control-sm" placeholder="{{ _("Listede ara…") }}" autocomplete="off" aria-label="{{ _("Listede ara…") }}">
+      <div id="bulk-bar" class="bulk-bar d-none">
+        <span id="bulk-count" class="small"></span>
+        <button class="btn btn-sm btn-outline-secondary" type="button" data-bulk="enable">{{ _("Aç") }}</button>
+        <button class="btn btn-sm btn-outline-secondary" type="button" data-bulk="disable">{{ _("Kapat") }}</button>
+        <button class="btn btn-sm btn-outline-danger" type="button" data-bulk="remove">{{ _("Sil") }}</button>
+      </div>
+    </div>
+    <div class="table-responsive mods-scroll">
       <table class="table align-middle mb-0 mods-table">
-        <thead><tr><th>{{ _("Ad") }}</th><th>{{ _("Sürüm") }}</th><th>{{ _("Kaynak") }}</th><th class="text-center">{{ _("Etkin") }}</th><th></th></tr></thead>
-        <tbody id="installed-body"><tr><td colspan="5" class="text-body-secondary">{{ _("Yükleniyor…") }}</td></tr></tbody>
+        <thead><tr><th class="mods-sel"><input id="sel-all" class="form-check-input" type="checkbox" aria-label="{{ _("Tümünü seç") }}"></th><th>{{ _("Ad") }}</th><th class="mods-ver">{{ _("Sürüm") }}</th><th class="mods-src">{{ _("Kaynak") }}</th><th class="text-center">{{ _("Etkin") }}</th><th></th></tr></thead>
+        <tbody id="installed-body"><tr><td colspan="6" class="text-body-secondary">{{ _("Yükleniyor…") }}</td></tr></tbody>
       </table>
     </div>
   </div></div>
 
-  <h2 class="h5">{{ _("Modrinth'te ara") }}</h2>
-  <p class="text-body-secondary small">{{ _("Yalnızca bu sunucuyla uyumlu (MC {mc}, {loader}) ve sunucu tarafında çalışan sonuçlar listelenir. Bir modu kurduğunda ihtiyaç duyduğu diğer modlar da otomatik eklenir.", mc=inst["mc_version"], loader=inst["loader"]) }}</p>
+  <div id="mod-drop" class="drop-zone mb-4" tabindex="0" role="button">
+    <i class="bi bi-upload"></i> <span>{{ _("Kendi .jar dosyanı buraya sürükle ya da seçmek için tıkla") }}</span>
+    <input type="file" id="mod-files" class="d-none" multiple accept=".jar">
+  </div>
+
+  <h2 class="h5">{{ _("Yeni eklenti kur") if paper else _("Yeni mod kur") }}</h2>
+  {% if cf %}
+  <div class="seg mb-2" role="tablist" id="mod-sources">
+    <button type="button" role="tab" data-source="modrinth" class="active" aria-selected="true">Modrinth</button>
+    <button type="button" role="tab" data-source="curseforge" aria-selected="false">CurseForge</button>
+  </div>
+  <div id="cf-link" class="alert alert-info py-2 small d-none" data-linked="{{ '1' if linked else '' }}">{{ _("CurseForge'da aramak için panelin bir vulu hesabına bağlı olması gerekiyor.") }} <a href="/vulupacks" target="_top">{{ _("Hesabı bağla") }}</a></div>
+  {% endif %}
+  <p class="text-body-secondary small mb-2" data-hint="modrinth">{{ _("Yalnızca bu sunucuyla uyumlu (MC {mc}, {loader}) ve sunucu tarafında çalışan sonuçlar listelenir. Bir modu kurduğunda ihtiyaç duyduğu diğer modlar da otomatik eklenir.", mc=inst["mc_version"], loader=inst["loader"]) }}</p>
+  <p class="text-body-secondary small mb-2 d-none" data-hint="curseforge">{{ _("Bu sunucuyla uyumlu (MC {mc}, {loader}) modlar listelenir. CurseForge bir modun sunucuda çalışıp çalışmadığını söylemez; panel yalnızca oyuncuda çalışan modu indirince tanır ve kurmaz.", mc=inst["mc_version"], loader=inst["loader"]) }}</p>
   <form id="search-form" class="input-group mb-3" onsubmit="return false">
     <input id="search-q" class="form-control" placeholder="{{ _("Ara… (boş bırakırsan en popülerler)") }}" maxlength="100" autocomplete="off">
     <button id="search-btn" class="btn btn-primary" type="submit"><i class="bi bi-search"></i> {{ _("Ara") }}</button>

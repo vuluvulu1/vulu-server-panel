@@ -28,8 +28,8 @@ forge = ForgeManager("forge", FORGE_MAVEN, CACHE_DIR / "forge", jobs)
 neoforge = ForgeManager("neoforge", NEOFORGE_MAVEN, CACHE_DIR / "neoforge", jobs)
 vanilla = VanillaManager(minecraft, CACHE_DIR / "vanilla", jobs, MOJANG_EXTRA_HOSTS)
 installers = {"vanilla": vanilla, "paper": paper, "fabric": fabric, "forge": forge, "neoforge": neoforge}   # panelin kurabildiği yükleyiciler
-mods = ModManager(MODRINTH_API, MODRINTH_CDN_HOSTS, jobs)
 curseforge = CurseForge(PACK_EXTRA_HOSTS)
+mods = ModManager(MODRINTH_API, MODRINTH_CDN_HOSTS, jobs, curseforge)
 vulupacks = VuluPacks(mods)
 packs = PackService(jobs, {
     "modrinth": ModrinthPacks(MODRINTH_CDN_HOSTS, CACHE_DIR / "modpacks", mods),

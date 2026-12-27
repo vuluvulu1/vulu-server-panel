@@ -149,6 +149,29 @@ def jar_is_client_only(jar: Path | bytes) -> bool:
     return bool(out["client_only"])
 
 
+def jar_ids(jar: Path) -> list[str]:
+    """Jar'ın kendi mod kimlikleri (iç içe jar'lardakiler hariç); okunamazsa boş."""
+    try:
+        with zipfile.ZipFile(jar) as z:
+            for meta, parse in PARSERS:
+                if (data := _read(z, meta, META_MAX)) is not None:
+                    return parse(data, {})[0]
+    except (ValueError, tomllib.TOMLDecodeError, AttributeError, TypeError, zipfile.BadZipFile, OSError, RuntimeError):
+        pass
+    return []
+
+
+def jar_index(mods_dir: Path) -> dict[str, list[str]]:
+    """Mod kimliği → o modu içeren dosyalar (kapalı olanlar dahil)."""
+    out: dict[str, list[str]] = {}
+    if mods_dir.is_dir():
+        for p in sorted(mods_dir.iterdir(), key=lambda x: x.name.lower())[:MAX_JARS]:
+            if p.is_file() and p.name.lower().endswith((".jar", ".jar.disabled")):
+                for i in jar_ids(p):
+                    out.setdefault(i, []).append(p.name)
+    return out
+
+
 def check_mods(mods_dir: Path) -> dict:
     """{'missing': [{'id','required_by':[...]}], 'client_only': [...], 'scanned': n, 'unreadable': [...]}"""
     out = {"provided": set(), "requires": {}, "client_only": [], "unreadable": []}

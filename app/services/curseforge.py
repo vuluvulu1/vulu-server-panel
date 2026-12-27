@@ -178,6 +178,23 @@ class CurseForge:
         total = min(int((d.get("pagination") or {}).get("totalCount") or 0), 10000)
         return {"hits": hits, "total": total, "next": offset + len(d["data"])}
 
+    async def latest(self, mods: dict[int, dict], mc: str, loader: str) -> dict[int, tuple[dict, dict, bool]]:
+        """Her modun bu Minecraft sürümü ve yükleyici için en yeni dosyası → {mod: (dosya, kayıt, elle mi)}"""
+        want: dict[int, int] = {}
+        for mid, m in mods.items():
+            idx = [x for x in m.get("latestFilesIndexes") or [] if x.get("gameVersion") == mc and x.get("modLoader") in (LOADER_TYPE.get(loader), None, 0)]
+            stable = [x for x in idx if x.get("releaseType") == 1] or idx
+            if stable:
+                want[mid] = max(int(x["fileId"]) for x in stable)
+        files = await self.files(list(want.values())) if want else {}
+        out = {}
+        for mid, fid in want.items():
+            if f := files.get(fid):
+                kind, rec = self.record(f, mods[mid])
+                if rec:
+                    out[mid] = (f, rec, kind == "manual")
+        return out
+
     # ---------- tek mod ----------
     async def resolve_mod(self, mod_id: str, mc: str, loader: str) -> tuple[list[dict], list[dict], list[str]]:
         """Mod ve zorunlu bağımlılıkları → (indirilecekler, elle yüklenecekler, uyarılar). İlk kayıt istenen moddur."""
