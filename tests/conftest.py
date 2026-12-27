@@ -12,7 +12,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-HOME = Path(os.environ.get("VULU_TEST_HOME") or tempfile.mkdtemp(prefix="vulu-test-"))
+HOME = Path(os.environ.get("VULU_TEST_HOME") or tempfile.mkdtemp(prefix="vulu-test-")).resolve()
 os.environ.update(VULU_HOME=str(HOME), VULU_API="https://vulu.test/api")
 sys.path.insert(0, str(ROOT))
 
