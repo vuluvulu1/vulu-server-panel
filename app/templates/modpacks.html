@@ -5,13 +5,17 @@
 {% block content %}
 {% set embed = request.query_params.get("embed") == "1" %}
 {% if embed %}{{ wizard_back("/instances/create", "Başlangıç seçimi") }}<p class="wizard-lead">{{ _("Bir modpack seç") }}</p>
-{% else %}{{ page_header("Modpack'ler", "Modrinth'teki hazır paketlerden birkaç tıkla sunucu kur") }}{% endif %}
+{% else %}{{ page_header("Modpack'ler", "Modrinth, CurseForge ve FTB paketlerinden birkaç tıkla sunucu kur") }}{% endif %}
+<div class="seg mb-3" role="tablist" id="pack-sources" data-source="{{ source }}">
+  {% for k, label in sources.items() %}<button type="button" role="tab" data-source="{{ k }}" class="{{ 'active' if k == source else '' }}" aria-selected="{{ 'true' if k == source else 'false' }}">{{ label }}</button>{% endfor %}
+</div>
+<div id="cf-link" class="alert alert-info py-2 small d-none" data-linked="{{ '1' if linked else '' }}">{{ _("CurseForge'da aramak için panelin bir vulu hesabına bağlı olması gerekiyor.") }} <a href="/vulupacks{{ '?embed=1' if embed }}">{{ _("Hesabı bağla") }}</a></div>
 <div id="notes" class="mb-3"></div>
-<p class="text-body-secondary small">{{ _("Sunucuda çalışabilen Fabric, Forge ve NeoForge paketleri listelenir. Bir paket seçtiğinde Minecraft sürümü, yükleyici ve modlar paketten gelir; yalnızca oyuncu tarafında gereken dosyalar sunucuya kurulmaz.") }}</p>
-<form id="search-form" class="input-group mb-3" onsubmit="return false">
+<form id="search-form" class="input-group mb-2" onsubmit="return false">
   <input id="search-q" class="form-control" placeholder="{{ _("Modpack ara… (boş bırakırsan en popülerler)") }}" maxlength="100" autocomplete="off">
   <button class="btn btn-primary" type="submit"><i class="bi bi-search"></i> {{ _("Ara") }}</button>
 </form>
+<p class="text-body-secondary small">{{ _("Minecraft sürümü, yükleyici ve modlar paketten gelir; yalnızca oyuncu tarafında gereken dosyalar sunucuya kurulmaz.") }}</p>
 <div id="results" class="row g-3"></div>
 <div class="text-center mt-3"><button id="more-btn" class="btn btn-outline-secondary d-none" type="button">{{ _("Daha fazla göster") }}</button></div>
 {% endblock %}

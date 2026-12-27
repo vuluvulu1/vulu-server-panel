@@ -5,28 +5,36 @@ from pathlib import Path
 
 import psutil
 
-from ..db import update_instance
-from . import authlib
+from ..db import get_instance, update_instance
+from . import authlib, packs as packsvc
 from .java_manager import JavaManager
 from .jobs import Job
-from .modpack import read_pack_info
 from .modcheck import check_mods, summary_lines
-from .modrinth import LOADER_FILTER, ModrinthError, read_mods_info, target_dir
-from .paper import PaperError, read_jar_info
+from .modrinth import LOADER_FILTER, read_mods_info, target_dir
+from .packcore import PackError, clear_staging
+from .paper import INFO_FILE, PaperError, read_jar_info
 from .process import ProcessBackend, ProcessError
 from .profiles import get_profile
-from .vulupacks import VuluPacks, read_installed
 from .properties import prepare_runtime, update_properties
 from ..i18n import _t
 
 BUSY = ("preparing", "starting", "running", "stopping")
 
 
+def blocking_jobs() -> dict[str, str]:
+    """Sürerken sunucunun başlatılamayacağı işler (iş anahtarının başı → mesaj)."""
+    return {"restore": _t("Geri yükleme sürüyor, bitmesini bekle."), "upgrade": _t("Sürüm değiştirme sürüyor, bitmesini bekle."),
+            "mods": _t("Mod kurulumu sürüyor, bitmesini bekle."), "clone": _t("Sunucu kopyalanıyor, bitmesini bekle.")}
+
+
+class PlatformChange(ProcessError):
+    """Paketin yeni sürümü başka bir Minecraft sürümü ya da yükleyici istiyor; kullanıcının onayı gerekir."""
+
+
 class InstanceLauncher:
-    def __init__(self, pm: ProcessBackend, java: JavaManager, installers: dict, mods, modpacks, minecraft=None) -> None:
-        self.pm, self.java, self.installers, self.mods, self.modpacks = pm, java, installers, mods, modpacks
+    def __init__(self, pm: ProcessBackend, java: JavaManager, installers: dict, mods, packs: packsvc.PackService, backups, minecraft=None) -> None:
+        self.pm, self.java, self.installers, self.mods, self.packs, self.backups = pm, java, installers, mods, packs, backups
         self.minecraft = minecraft
-        self.vulupacks = None                # container bağlar
         self._prep: dict[int, asyncio.Task] = {}
         self._notes: dict[int, str] = {}     # hazırlık başlarken konsola yazılacak panel notu
         self._crashes: dict[int, list[float]] = {}   # sunucu → son çökme zamanları (yeniden başlatma sınırı için)
@@ -48,12 +56,16 @@ class InstanceLauncher:
             return None
         return self.installers.get(inst.get("loader"))
 
-    def _needs_loader(self, inst: dict, force: bool = False) -> bool:
+    def _needs_loader(self, inst: dict, force: bool = False, pin: str | None = None) -> bool:
         mgr = self._installer(inst)
         if not mgr:
             return False
         if force:
             return True
+        if pin:                                              # paket belirli bir yükleyici sürümü istiyor
+            info = read_jar_info(Path(inst["path"])) or {}
+            if (info.get("type"), info.get("version")) != (inst["loader"], inst["mc_version"]) or str(info.get("build")) not in (pin, f"{inst['mc_version']}-{pin}"):
+                return True
         if getattr(mgr, "kind", "jar") == "installer":       # Forge/NeoForge: kurulu işareti (.vulu-jar.json)
             info = read_jar_info(Path(inst["path"]))
             return not (info and info.get("type") == inst["loader"] and info.get("version") == inst["mc_version"])
@@ -65,20 +77,6 @@ class InstanceLauncher:
         prof = get_profile(inst.get("profile_id"))
         ok = prof and prof.mods and inst.get("mc_version") and inst.get("loader") in LOADER_FILTER
         return (prof, prof.mods) if ok else (None, [])
-
-    @staticmethod
-    def _needs_modpack(inst: dict) -> bool:
-        if not inst.get("modpack_slug"):
-            return False
-        info = read_pack_info(Path(inst["path"]))
-        return not (info and info.get("version_id") == inst.get("modpack_version"))
-
-    @staticmethod
-    def _needs_vulu(inst: dict) -> bool:
-        """vulu paketinden kurulan sunucuda istenen revizyon henüz kurulmamışsa."""
-        if not inst.get("vulu_pack_id"):
-            return False
-        return (read_installed(Path(inst["path"])) or {}).get("revision") != inst.get("vulu_pack_revision")
 
     def _needs_mods(self, inst: dict) -> bool:
         _, mods = self._profile_mods(inst)
@@ -101,7 +99,7 @@ class InstanceLauncher:
         if inst.get("vulu_exclusive"):
             inst = await self._vulu(inst)
         warn: list[str] = []
-        if inst.get("loader") in ("fabric", "quilt", "forge", "neoforge"):     # eksik bağımlılık / istemci modu uyarısı
+        if inst.get("loader") in ("fabric", "forge", "neoforge"):     # eksik bağımlılık / istemci modu uyarısı
             try:
                 res = await asyncio.to_thread(check_mods, Path(inst["path"]) / target_dir(inst["loader"]))
                 warn = summary_lines(res)
@@ -148,7 +146,6 @@ class InstanceLauncher:
         await asyncio.sleep(self.RESTART_DELAY)
         if self.pm.status(iid) != "crashed":
             return                                   # bu arada elle başlatılmış ya da silinmiş
-        from ..db import get_instance
         inst = get_instance(iid)
         if not inst:
             return
@@ -157,20 +154,67 @@ class InstanceLauncher:
         except Exception as e:
             self.pm.log(iid, _t("[panel] Otomatik yeniden başlatma başarısız: {e}", e=e))
 
+    def check_free(self, iid: int) -> None:
+        """Dosyalara dokunan bir iş sürüyorsa hata verir."""
+        for prefix, msg in blocking_jobs().items():
+            if self.mods.jobs.find_running(f"{prefix}-{iid}"):
+                raise ProcessError(msg)
+
+    # ---------- paket sürümünü değiştir ----------
+    async def update_pack(self, inst: dict, version_id: str, *, backup: bool = True, allow_change: bool = False) -> dict:
+        """İstenen paket sürümünü seçer. Sunucu kapalıysa hemen kurulur, açıksa bir sonraki başlatmada."""
+        iid, r = inst["id"], packsvc.ref(inst)
+        if not r:
+            raise ProcessError(_t("Bu sunucu bir paketten kurulmadı."))
+        try:
+            info = await self.packs.info(r[0], r[1], version_id)
+        except PackError as e:
+            raise ProcessError(str(e))
+        have = packsvc.installed(inst)
+        if have and have.get("version_id") == info["version_id"]:
+            if r[2] != info["version_id"]:
+                packsvc.set_target(inst, info["version_id"])
+            return {"updated": False, "message": _t("Bu sürüm zaten kurulu ({v}).", v=info["version_number"])}
+        if (info["loader"], info["mc_version"]) != (inst.get("loader"), inst.get("mc_version")) and not allow_change:
+            raise PlatformChange(_t("Bu sürüm {loader} {mc} kullanıyor; sunucu şu an {l2} {mc2}.", loader=info["loader"], mc=info["mc_version"],
+                                    l2=inst.get("loader"), mc2=inst.get("mc_version")))
+        if self.pm.status(iid) in ("stopped", "crashed"):
+            self.check_free(iid)
+        inst = packsvc.set_target(inst, info["version_id"], {"backup": backup, "change": allow_change})
+        if self.pm.status(iid) not in ("stopped", "crashed"):
+            return {"updated": True, "preparing": False, "message": _t("{v} sunucu yeniden başlatılınca kurulacak.", v=info["version_number"])}
+        self.pm.set_status(iid, "preparing")
+        self._prep[iid] = asyncio.create_task(self._prepare(inst, start=False))
+        return {"updated": True, "preparing": True, "message": _t("{v} kuruluyor.", v=info["version_number"])}
+
+    def install_pending(self, inst: dict) -> None:
+        """Bekleyen paket kurulumunu sunucuyu açmadan yapar."""
+        iid = inst["id"]
+        if self.pm.status(iid) in BUSY:
+            raise ProcessError(_t("Önce sunucuyu durdur."))
+        self.check_free(iid)
+        self.pm.set_status(iid, "preparing")
+        self._prep[iid] = asyncio.create_task(self._prepare(inst, start=False))
+
+    def cancel_pack_update(self, inst: dict) -> None:
+        """Bekleyen paket güncellemesinden vazgeçer; sunucu kurulu sürümle devam eder."""
+        have = packsvc.installed(inst)
+        if self.pm.status(inst["id"]) == "preparing":
+            raise ProcessError(_t("Önce sunucuyu durdur."))
+        if not have or not have.get("version_id"):
+            raise ProcessError(_t("Paket henüz hiç kurulmadı; vazgeçilecek bir güncelleme yok."))
+        packsvc.set_target(inst, have["version_id"])
+        clear_staging(Path(inst["path"]))
+
     # ---------- başlat ----------
     async def start(self, inst: dict) -> dict:
         iid = inst["id"]
         if self.pm.status(iid) in BUSY:
             raise ProcessError(_t("Sunucu zaten çalışıyor ya da hazırlanıyor."))
-        if self.mods.jobs.find_running(f"restore-{iid}"):
-            raise ProcessError(_t("Geri yükleme sürüyor, bitmesini bekle."))
-        if self.mods.jobs.find_running(f"upgrade-{iid}"):
-            raise ProcessError(_t("Sürüm değiştirme sürüyor, bitmesini bekle."))
-        if self.mods.jobs.find_running(f"mods-{iid}"):
-            raise ProcessError(_t("Mod kurulumu sürüyor, bitmesini bekle."))
+        self.check_free(iid)
         self._check_memory(inst)
         inst = await self._fix_java(inst)
-        if iid not in self._notes and not inst.get("vulu_exclusive") and not (self._needs_java(inst) or self._needs_loader(inst) or self._needs_mods(inst) or self._needs_modpack(inst) or self._needs_vulu(inst)):
+        if iid not in self._notes and not inst.get("vulu_exclusive") and not (self._needs_java(inst) or self._needs_loader(inst) or self._needs_mods(inst) or packsvc.needs_install(inst)):
             await self._launch(inst)
             return {"preparing": False}
         self.pm.set_status(iid, "preparing")
@@ -243,6 +287,90 @@ class InstanceLauncher:
             if snap["status"] != "running":
                 break
 
+    # ---------- paket kurulumunun adımları ----------
+    async def _stage_pack(self, inst: dict) -> tuple[dict, dict, dict | None]:
+        """Paketi okur ve dosyalarını hazırlık klasörüne indirir → (sunucu, plan, önceki kurulum)."""
+        iid, pm, r = inst["id"], self.pm, packsvc.ref(inst)
+        pm.log(iid, _t("[panel] Paket bilgisi alınıyor…"))
+        try:
+            info = await self.packs.info(*r)
+        except PackError as e:
+            raise ProcessError(str(e))
+        if info["version_id"] != r[2]:                         # vulu Packs yalnızca son revizyonu verir
+            inst = packsvc.set_target(inst, info["version_id"], packsvc.options(inst))
+        pm.log(iid, _t("[panel] Paket indiriliyor: {title} {v}…", title=info["title"], v=info["version_number"]))
+        out: dict = {}
+        job = self.packs.ensure_stage_job(inst, info, out)
+        await self._follow(iid, job)
+        if job.status == "error":
+            missing = packsvc.pending_manual(inst)
+            if missing and out.get("plan"):
+                pm.log(iid, _t("[panel] {n} dosya elle yüklenmeli; yapımcıları başka programların indirmesine izin vermiyor: {names}",
+                               n=len(missing), names=", ".join(m["title"] for m in missing[:10]) + ("…" if len(missing) > 10 else "")))
+                pm.emit(iid, {"type": "pack_manual", "count": len(missing)})
+            raise ProcessError(_t("Paket kurulamadı: {error}", error=job.error))
+        plan, old = out["plan"], out["old"]
+        if (plan["loader"], plan["mc_version"]) != (inst.get("loader"), inst.get("mc_version")) and old and not packsvc.options(inst).get("change"):
+            raise ProcessError(_t("Paketin bu sürümü {loader} {mc} kullanıyor; sunucu {l2} {mc2}. Paket penceresinden güncellersen geçiş yapılır.",
+                                  loader=plan["loader"], mc=plan["mc_version"], l2=inst.get("loader"), mc2=inst.get("mc_version")))
+        if (plan["loader"], plan["mc_version"]) != (inst.get("loader"), inst.get("mc_version")) and inst.get("java_major") and self.minecraft:
+            try:
+                need = (await self.minecraft.java_for(plan["mc_version"], plan["loader"]))["major"]
+                inst = {**inst, "java_major": max(need, int(inst["java_major"]))}
+            except Exception:
+                pass                                           # belirlenemedi: başlatmada _fix_java yeniden dener
+        return inst, plan, old
+
+    async def _before_pack(self, inst: dict, plan: dict, old: dict | None) -> dict:
+        iid, folder = inst["id"], Path(inst["path"])
+        if old and packsvc.options(inst).get("backup", True):
+            self.pm.log(iid, _t("[panel] Güncellemeden önce sunucunun yedeği alınıyor…"))
+            job = self.backups.ensure_create_job({**(get_instance(iid) or inst), "installed_pack": old}, "full", packsvc.UPDATE_NOTE)
+            await self._follow(iid, job)
+            if job.status == "error":
+                raise ProcessError(_t("Yedek alınamadığı için güncelleme yapılmadı: {error}", error=job.error))
+            plan["backup"] = job.result["file"]
+            self.backups.prune(inst, packsvc.UPDATE_NOTE, packsvc.KEEP_UPDATE_BACKUPS)
+        else:
+            plan["backup"] = None
+        upd = {"mc_version": plan["mc_version"], "loader": plan["loader"]}
+        if any(inst.get(k) != v for k, v in upd.items()):
+            self.pm.log(iid, _t("[panel] {l2} {mc2} → {loader} {mc} geçişi yapılıyor.", l2=inst.get("loader"), mc2=inst.get("mc_version"),
+                                loader=plan["loader"], mc=plan["mc_version"]))
+            (folder / INFO_FILE).unlink(missing_ok=True)
+            if plan["loader"] not in ("forge", "neoforge"):
+                upd.update(launch_type="jar", jar_file="server.jar", args_file=None)
+            if (inst.get("launch_type") or "jar") == "jar":
+                (folder / inst["jar_file"]).unlink(missing_ok=True)
+        update_instance(iid, java_major=inst.get("java_major"), **upd)
+        return {**inst, **upd}
+
+    async def _apply_pack(self, inst: dict, plan: dict, old: dict | None) -> dict:
+        iid, pm = inst["id"], self.pm
+        pm.log(iid, _t('[panel] {title} dosyaları kuruluyor…', title=plan['title']))
+        job = self.packs.ensure_apply_job(inst, plan, old)
+        await self._follow(iid, job)
+        if job.status == "error":
+            raise ProcessError(_t('Paket kurulamadı: {error}', error=job.error))
+        r = job.result
+        warnings = r.get("warnings", [])
+        for w in warnings[:20]:
+            pm.log(iid, _t('[panel] Uyarı: {w}', w=w))
+        if len(warnings) > 20:
+            pm.log(iid, _t("[panel] {n} uyarı daha var; tamamı Paket penceresinde.", n=len(warnings) - 20))
+        pm.log(iid, _t('[panel] {title} {v} kuruldu: {files} dosya, {overrides} ayar dosyası.', title=plan['title'], v=plan["version_number"], files=r['files'], overrides=r['overrides']))
+        if r["skipped"]:
+            pm.log(iid, _t("[panel] {n} içerik sunucuya kurulmadı; nedenleri Paket penceresinde.", n=r["skipped"]))
+        if r["removed"]:
+            pm.log(iid, _t("[panel] Pakette artık olmayan {n} mod kaldırıldı: {names}", n=len(r["removed"]), names=", ".join(r["removed"][:8]) + ("…" if len(r["removed"]) > 8 else "")))
+        if r["kept_config"]:
+            pm.log(iid, _t("[panel] Değiştirdiğin {n} ayar dosyası korundu.", n=r["kept_config"]))
+        if r["saved_config"]:
+            pm.log(iid, _t("[panel] Paket, değiştirdiğin {n} ayar dosyasını yeniledi; eski halleri {d} klasöründe.", n=r["saved_config"], d=r["old_config"]))
+        update_instance(iid, pack_options=None)
+        pm.emit(iid, {"type": "pack_installed"})
+        return {**inst, "pack_options": None}
+
     async def _prepare(self, inst: dict, *, start: bool, force_jar: bool = False, force_mods: bool = False) -> None:
         iid, pm = inst["id"], self.pm
         try:
@@ -250,6 +378,11 @@ class InstanceLauncher:
             if note := self._notes.pop(iid, None):
                 pm.log(iid, note)
                 pm.emit(iid, {"type": "meta", "java_major": int(inst["java_major"])})   # sayfa başlığındaki Java bilgisi
+
+            plan, old, pin = None, None, None
+            if packsvc.needs_install(inst):                    # 1) paket: dosya listesi + indirme (sunucuya henüz dokunulmaz)
+                inst, plan, old = await self._stage_pack(inst)
+                pin = plan["loader_version"] or None
 
             major = inst.get("java_major")
             if major and not self.java.find(major):
@@ -262,36 +395,11 @@ class InstanceLauncher:
                     raise ProcessError(_t('Java {major} kurulumu tamamlandı ama bulunamadı.', major=major))
                 pm.log(iid, _t('[panel] Java {major} hazır.', major=major))
 
-            pack, pin = None, None
-            if self._needs_vulu(inst):                         # 1a) vulu paketi → sunucuya uygun .mrpack
-                pm.log(iid, _t("[panel] vulu paketi hazırlanıyor…"))
-                vj = self.vulupacks.ensure_build_job(iid, inst["vulu_pack_id"])
-                await self._follow(iid, vj)
-                if vj.status == "error":
-                    raise ProcessError(_t("vulu paketi alınamadı: {error}", error=vj.error))
-                pack = vj.result
-                if pack["loader"] != inst.get("loader") or pack["mc_version"] != inst.get("mc_version"):
-                    raise ProcessError(_t("Paket artık {loader} {mc} kullanıyor; bu sunucu {l2} {mc2}. Paketten yeni bir sunucu oluştur.",
-                                          loader=pack["loader"], mc=pack["mc_version"], l2=inst.get("loader"), mc2=inst.get("mc_version")))
-                pin = pack["loader_version"] or None
-                if pack["skipped_client"]:
-                    names = ", ".join(pack["skipped_client"][:8]) + ("…" if len(pack["skipped_client"]) > 8 else "")
-                    pm.log(iid, _t("[panel] Yalnızca oyuncuda çalışan {n} içerik sunucuya kurulmayacak: {names}", n=len(pack["skipped_client"]), names=names))
-            elif self._needs_modpack(inst):                    # 1b) modpack paketini indir/oku → tam yükleyici sürümü
-                try:
-                    info = await self.modpacks.version_info(inst["modpack_slug"], inst["modpack_version"])
-                except ModrinthError as e:
-                    raise ProcessError(str(e))
-                pm.log(iid, _t('[panel] Modpack indiriliyor: {title} {version_number}…', title=info['title'], version_number=info['version_number']))
-                pj = self.modpacks.ensure_pack_job(iid, info)
-                await self._follow(iid, pj)
-                if pj.status == "error":
-                    raise ProcessError(_t('Modpack alınamadı: {error}', error=pj.error))
-                pack = {**info, **pj.result}
-                pin = pack["loader_version"]
+            if plan:                                           # 3) güncellemeden önce tam yedek, sonra varsa sürüm geçişi
+                inst = await self._before_pack(inst, plan, old)
 
             mgr = self._installer(inst)
-            if mgr and self._needs_loader(inst, force_jar):
+            if mgr and self._needs_loader(inst, force_jar, pin):
                 name, v = inst["loader"].capitalize(), inst["mc_version"]
                 pm.log(iid, _t('[panel] {name} {v} indiriliyor…', name=name, v=v))
                 job = mgr.ensure_cached_job(v, pin)
@@ -316,22 +424,8 @@ class InstanceLauncher:
                 if inst["loader"] == "fabric":
                     pm.log(iid, _t("[panel] Not: Fabric ilk açılışta Minecraft sunucusunu ve kütüphaneleri indirir, bu biraz sürer."))
 
-            if pack:                                           # 3) modpack dosyaları + ayarlar
-                pm.log(iid, _t('[panel] {title} dosyaları kuruluyor…', title=pack['title']))
-                ij = self.modpacks.ensure_install_job(iid, Path(inst["path"]), pack)
-                await self._follow(iid, ij)
-                if ij.status == "error":
-                    raise ProcessError(_t('Modpack kurulamadı: {error}', error=ij.error))
-                r = ij.result
-                for w in r.get("warnings", []):
-                    pm.log(iid, _t('[panel] Uyarı: {w}', w=w))
-                pm.log(iid, _t('[panel] {title} kuruldu: {files} dosya, {skipped} istemci dosyası atlandı, {overrides} ayar dosyası.', title=pack['title'], files=r['files'], skipped=r['skipped'], overrides=r['overrides']))
-                if pack.get("pack_id"):                        # vulu paketi: eski revizyonun kalan modları + kurulum bilgisi
-                    removed = await asyncio.to_thread(VuluPacks.finish, Path(inst["path"]), pack)
-                    if removed:
-                        pm.log(iid, _t("[panel] Pakette artık olmayan {n} mod kaldırıldı: {names}", n=len(removed), names=", ".join(removed[:8])))
-                    update_instance(iid, vulu_pack_revision=pack["revision"])
-                    inst = {**inst, "vulu_pack_revision": pack["revision"]}
+            if plan:                                           # 5) dosyaları yerine koy
+                inst = await self._apply_pack(inst, plan, old)
 
             _, mod_list = self._profile_mods(inst)
             if mod_list and (force_mods or self._needs_mods(inst)):

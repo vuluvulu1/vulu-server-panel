@@ -82,8 +82,8 @@
   <div class="card static mt-4" style="max-width: 760px" id="upgrade-card" data-loader="{{ inst['loader'] or 'vanilla' }}" data-current="{{ inst['mc_version'] or '' }}">
     <div class="card-body">
       <h2 class="h6">{{ _("Minecraft sürümü") }}</h2>
-      {% if inst['modpack_slug'] %}
-        <p class="small text-body-secondary mb-0">{{ _("Bu sunucu bir modpack'ten kuruldu (MC {mc}). Minecraft sürümünü paket belirlediği için buradan değiştirilemez.", mc=inst['mc_version']) }}</p>
+      {% if inst['modpack_slug'] or inst['vulu_pack_id'] %}
+        <p class="small text-body-secondary mb-0">{{ _("Bu sunucu bir paketten kuruldu (MC {mc}). Minecraft sürümünü ve yükleyiciyi paket belirler; Paket penceresinden başka bir paket sürümüne geçebilirsin.", mc=inst['mc_version']) }}</p>
       {% else %}
       <div class="d-flex flex-wrap align-items-center gap-2">
         <span class="small">{{ _("Şu an:") }} <strong>{{ inst['mc_version'] or 'bilinmiyor' }}</strong> · {{ inst['loader'] or 'vanilla' }}</span>

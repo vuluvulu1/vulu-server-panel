@@ -17,6 +17,7 @@ import httpx
 from .download import download_file
 from .http import new_client
 from .jobs import Job, JobError, JobManager
+from .packcore import PackError
 from ..i18n import _t
 
 MANIFEST = ".vulu-mods.json"
@@ -28,7 +29,7 @@ TARGET_DIR = {"paper": "plugins"}                 # diğerleri: mods
 MAX_MODS = 200
 
 
-class ModrinthError(Exception):
+class ModrinthError(PackError):
     pass
 
 
@@ -81,6 +82,22 @@ class ModManager:
         except (httpx.HTTPError, ValueError):
             raise ModrinthError(_t("Modrinth yanıtı okunamadı."))
 
+    async def client_only(self, projects: set[str] = frozenset(), sha1s: set[str] = frozenset()) -> set[str]:
+        """Verilenlerden sunucuda çalışmayanlar (server_side=unsupported): proje kimlikleri ve dosya sha1'leri.
+        Modrinth'e ulaşılamazsa boş döner: bilinmeyen mod kurulur, jar'ın kendi bildirimi ayrıca denetlenir."""
+        ids, by_sha = {p for p in projects if p}, {}
+        hashes = sorted(h for h in sha1s if len(h) == 40)
+        try:
+            for i in range(0, len(hashes), 200):
+                d = await self._post("/version_files", {"hashes": hashes[i:i + 200], "algorithm": "sha1"})
+                by_sha.update({h: str(v["project_id"]) for h, v in d.items() if isinstance(v, dict) and v.get("project_id")})
+            unsupported, todo = set(), sorted(ids | set(by_sha.values()))
+            for i in range(0, len(todo), 100):
+                unsupported |= {p["id"] for p in await self._get("/projects", {"ids": json.dumps(todo[i:i + 100])}) if p.get("server_side") == "unsupported"}
+        except (ModrinthError, AttributeError, KeyError, TypeError):
+            return set()
+        return (ids & unsupported) | {h for h, p in by_sha.items() if p in unsupported}
+
     async def resolve(self, slugs: list[str], mc: str, loader: str) -> tuple[list[dict], list[str]]:
         loaders = LOADER_FILTER.get(loader)
         if not loaders:
@@ -131,7 +148,7 @@ class ModManager:
                 raise ModrinthError(_t('{title}: geçersiz dosya adı.', title=title))
             url = f.get("url", "")
             if urlparse(url).scheme not in ("https", "http") or (urlparse(url).hostname or "") not in self.cdn:
-                raise ModrinthError(f"{title}: beklenmeyen indirme adresi reddedildi.")
+                raise ModrinthError(_t("{title}: beklenmeyen indirme adresi reddedildi.", title=title))
             resolved[pid] = {
                 "slug": proj.get("slug", key), "title": title, "project_id": pid, "version_id": ver["id"],
                 "version": ver.get("version_number", ""), "filename": f["filename"], "url": url,

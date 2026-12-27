@@ -100,6 +100,10 @@ class JobManager:
     def find_running(self, key: str) -> Job | None:
         return next((j for j in self._jobs.values() if j.key == key and j.status == "running"), None)
 
+    def find_running_for(self, iid: int) -> Job | None:
+        """Bu sunucunun dosyalarıyla ilgili süren herhangi bir iş (anahtarı -<kimlik> ile bitenler)."""
+        return next((j for j in self._jobs.values() if j.status == "running" and (j.key or "").endswith(f"-{iid}")), None)
+
     def _purge(self) -> None:
         now = time.monotonic()
         for jid in [j.id for j in self._jobs.values() if j.finished_at and now - j.finished_at > 900]:

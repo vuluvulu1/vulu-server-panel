@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import page_header, progress_panel %}
+{% block title %}{{ _("Paket") }} · {{ inst["name"] }}{% endblock %}
+
+{% block content %}
+{% if request.query_params.get("embed") != "1" %}{{ page_header("Paket", inst["name"]) }}{% endif %}
+<div id="pack-root" data-instance-id="{{ inst['id'] }}">
+  <div id="pack-notes"></div>
+
+  <div class="pack-head mb-3">
+    <img id="pack-icon" class="pack-icon d-none" alt="" referrerpolicy="no-referrer">
+    <div class="min-w-0 flex-grow-1">
+      <div class="fw-semibold text-truncate" id="pack-title">{{ provider }}</div>
+      <div class="small text-body-secondary" id="pack-sub">{{ _("Yükleniyor…") }}</div>
+    </div>
+    <span class="badge text-bg-secondary">{{ provider }}</span>
+  </div>
+
+  {{ progress_panel("pack") }}
+
+  {# --- bekleyen dosyalar: yapımcısı başka programlara indirtmeyen modlar --- #}
+  <section id="manual-card" class="card static mb-3 d-none">
+    <div class="card-body">
+      <h2 class="h6 mb-1"><i class="bi bi-hand-index"></i> <span id="manual-title"></span></h2>
+      <p class="small text-body-secondary mb-2">{{ _("Bu modların yapımcıları başka programların indirmesine izin vermiyor. Bağlantıya tıkla, dosyayı indir, sonra aşağıya bırak. Panel dosyanın doğru olduğunu denetler; hepsi tamamlanınca kurulum devam eder.") }}</p>
+      <div id="drop" class="drop-zone" tabindex="0" role="button">
+        <i class="bi bi-upload"></i> <span>{{ _("Dosyaları buraya sürükle ya da seçmek için tıkla") }}</span>
+        <input type="file" id="manual-files" class="d-none" multiple accept=".jar,.zip">
+      </div>
+      <ul id="manual-list" class="manual-list"></ul>
+      <div class="d-flex flex-wrap gap-2 mt-2">
+        <button class="btn btn-sm btn-primary" type="button" id="manual-continue" disabled><i class="bi bi-check2"></i> {{ _("Kurulumu tamamla") }}</button>
+        <button class="btn btn-sm btn-outline-secondary" type="button" id="manual-skip">{{ _("Kalanlar olmadan devam et") }}</button>
+      </div>
+    </div>
+  </section>
+
+  {# --- sürüm değiştirme --- #}
+  <section class="card static mb-3">
+    <div class="card-body">
+      <h2 class="h6">{{ _("Sürüm") }}</h2>
+      <div id="pending-row" class="alert alert-warning py-2 small d-none"></div>
+      <div class="d-flex flex-wrap gap-2 align-items-center">
+        <select id="pack-version" class="form-select form-select-sm pack-version" aria-label="{{ _("Paket sürümü") }}"><option>{{ _("Yükleniyor…") }}</option></select>
+        <button class="btn btn-sm btn-outline-secondary" type="button" id="pack-preview" disabled><i class="bi bi-list-check"></i> {{ _("Değişiklikleri göster") }}</button>
+      </div>
+      <div id="pack-changes" class="mt-3"></div>
+    </div>
+  </section>
+
+  <section id="rollback-card" class="card static mb-3 d-none">
+    <div class="card-body">
+      <h2 class="h6"><i class="bi bi-arrow-counterclockwise"></i> {{ _("Önceki sürüme dön") }}</h2>
+      <p class="small text-body-secondary mb-2" id="rollback-text"></p>
+      <div class="form-check mb-2">
+        <input class="form-check-input" type="checkbox" id="rollback-world">
+        <label class="form-check-label small" for="rollback-world">{{ _("Dünyayı olduğu gibi bırak (güncellemeden sonra oynananlar kalır). Yeni sürümün modlarıyla eklenen bloklar kaybolabilir.") }}</label>
+      </div>
+      <button class="btn btn-sm btn-outline-secondary" type="button" id="rollback-btn">{{ _("Geri dön") }}</button>
+    </div>
+  </section>
+
+  <details id="skipped-box" class="card static mb-3 d-none">
+    <summary class="card-body py-2 small" id="skipped-title"></summary>
+    <div class="card-body pt-0 small" id="skipped-body"></div>
+  </details>
+  <details id="warn-box" class="card static mb-3 d-none">
+    <summary class="card-body py-2 small" id="warn-title"></summary>
+    <ul class="card-body pt-0 small mb-0 ps-4" id="warn-body"></ul>
+  </details>
+</div>
+{% endblock %}
+
+{% block scripts %}<script src="/static/js/pack.js?v={{ asset_v() }}"></script>{% endblock %}

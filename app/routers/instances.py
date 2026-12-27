@@ -14,12 +14,13 @@ from ..db import get_conn, get_instance
 from ..services.container import launcher, minecraft
 from ..services.minecraft import LOADERS, McError
 from ..services.paper import PaperError, read_jar_info
-from ..services.container import installers, modpacks, vulupacks
-from ..services.vulupacks import VuluPackError, read_installed as read_vulu_installed
+from ..services import packs as packsvc
+from ..services.container import installers, packs
+from ..services.packcore import PackError
 import json
 from ..services.container import minecraft as mc_service
 from ..services.jvm import PRESETS, validate_args_file
-from ..services.modrinth import ModrinthError, read_mods_info
+from ..services.modrinth import read_mods_info
 from ..services.icons import ICON_NAME, decode_icon, default_icon, write_icon
 from ..services.profiles import get_profile, load_profiles, props_as_strings
 from ..services.properties import update_properties
@@ -85,14 +86,14 @@ async def create_chooser(request: Request):
 
 
 @router.get("/instances/new")
-async def new_instance_form(request: Request, profile: str = "", modpack: str = "", vulupack: str = ""):
+async def new_instance_form(request: Request, profile: str = "", pack: str = "", version: str = ""):
     values = {
         "name": "", "port": str(_next_free_port()), "ram_gb": "4",
         "jar_file": "server.jar", "java_path": "java", "jvm_args": "",
         "mc_version": "", "loader": "vanilla", "java_mode": "auto",
         "jvm_preset": "aikar", "launch_type": "auto", "args_file": "", "profile_id": "",
-        "modpack_slug": "", "modpack_version": "", "modpack_label": "", "icon_data": "",
-        "vulupack_id": "", "vulu_exclusive": "1",
+        "pack_provider": "", "pack_slug": "", "pack_version": "", "pack_label": "", "pack_source": "", "icon_data": "",
+        "vulu_exclusive": "1",
     }
     errs: list[str] = []
     if prof := get_profile(profile):                      # profil seçildiyse formu onunla doldur
@@ -106,22 +107,21 @@ async def new_instance_form(request: Request, profile: str = "", modpack: str = 
             except Exception:
                 ver = ""                                   # servise ulaşılamadı: sürümü kullanıcı seçsin
         values["mc_version"] = ver
-    if modpack and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{1,63}", modpack):     # Modrinth modpack seçildi
+    provider, _sep, slug = pack.partition(":")
+    if slug:                                              # paket seçildi: sürüm ve yükleyici paketten
         try:
-            pk = await modpacks.version_info(modpack)
-            values.update(modpack_slug=pk["slug"], modpack_version=pk["version_id"], modpack_label=f"{pk['title']} {pk['version_number']}",
-                          loader=pk["loader"], mc_version=pk["mc_version"], jvm_preset="aikar", ram_gb=str(min(6, _sys_ram_gb())))
-        except ModrinthError as e:
-            errs.append(str(e))
-    if vulupack:                                          # vulu Packs: sürüm ve yükleyici paketten
-        try:
-            vp = await vulupacks.get(vulupack)
-            values.update(vulupack_id=vp["id"], modpack_label=f"{vp['name']} · rev {vp.get('revision', 1)}", loader=vp["loader"],
-                          mc_version=vp["mcVersion"], jvm_preset="aikar", ram_gb=str(max(2, min(int(vp.get("recommendedRamGb") or 6), _sys_ram_gb() - 2, 8))),
-                          name=_pack_server_name(vp["name"]))
-        except VuluPackError as e:
+            pk = await packs.info(provider, slug[:80], version[:24] or None)
+            sys_gb = _sys_ram_gb()
+            want = (pk.get("ram_mb") or 6144) / 1024
+            values.update(_pack_values(pk), jvm_preset="aikar", ram_gb="%g" % max(2, min(round(want * 2) / 2, sys_gb - 2, 8)), name=_pack_server_name(pk["title"]))
+        except PackError as e:
             errs.append(str(e))
     return templates.TemplateResponse(request, "instance_new.html", _ctx(values, errs))
+
+
+def _pack_values(pk: dict) -> dict:
+    return {"pack_provider": pk["provider"], "pack_slug": pk["slug"], "pack_version": pk["version_id"], "pack_label": f"{pk['title']} · {pk['version_number']}",
+            "pack_source": packs.provider(pk["provider"]).name, "loader": pk["loader"], "mc_version": pk["mc_version"]}
 
 
 def _pack_server_name(name: str) -> str:
@@ -152,9 +152,9 @@ async def create_instance(
     launch_type: str = Form("auto"),
     args_file: str = Form(""),
     profile_id: str = Form(""),
-    modpack_slug: str = Form(""),
-    modpack_version: str = Form(""),
-    vulupack_id: str = Form(""),
+    pack_provider: str = Form("", max_length=20),
+    pack_slug: str = Form("", max_length=80),
+    pack_version: str = Form("", max_length=24),
     vulu_exclusive: str | None = Form(None),
     accept_eula: str | None = Form(None),
     icon_data: str = Form("", max_length=600_000),
@@ -164,26 +164,19 @@ async def create_instance(
         "jar_file": jar_file.strip(), "java_path": java_path.strip(), "jvm_args": jvm_args.strip(),
         "mc_version": mc_version.strip(), "loader": loader.strip(), "java_mode": java_mode.strip(),
         "jvm_preset": jvm_preset.strip(), "launch_type": launch_type.strip(), "args_file": args_file.strip(),
-        "profile_id": profile_id.strip(), "modpack_slug": modpack_slug.strip(), "modpack_version": modpack_version.strip(), "modpack_label": "",
-        "vulupack_id": vulupack_id.strip(), "vulu_exclusive": "1" if vulu_exclusive else "",
+        "profile_id": profile_id.strip(), "pack_provider": pack_provider.strip(), "pack_slug": pack_slug.strip(), "pack_version": pack_version.strip(),
+        "pack_label": "", "pack_source": "", "vulu_exclusive": "1" if vulu_exclusive else "",
     }
     errors: list[str] = []
 
     pack = None
-    if values["modpack_slug"] or values["modpack_version"]:      # modpack: sürüm ve yükleyiciyi Modrinth belirler, forma güvenilmez
+    if values["pack_slug"]:                                      # paket: sürüm ve yükleyiciyi kaynağı belirler, forma güvenilmez
         try:
-            pack = await modpacks.version_info(values["modpack_slug"], values["modpack_version"] or None)
-            values.update(loader=pack["loader"], mc_version=pack["mc_version"], modpack_label=f"{pack['title']} {pack['version_number']}")
-        except ModrinthError as e:
+            pack = await packs.info(values["pack_provider"], values["pack_slug"], values["pack_version"] or None)
+            values.update(_pack_values(pack))
+        except PackError as e:
             errors.append(str(e))
-
-    vpack = None
-    if values["vulupack_id"]:                                    # vulu paketi: sürüm ve yükleyici paketten, forma güvenilmez
-        try:
-            vpack = await vulupacks.get(values["vulupack_id"])
-            values.update(loader=vpack["loader"], mc_version=vpack["mcVersion"], modpack_label=f"{vpack['name']} · rev {vpack.get('revision', 1)}")
-        except VuluPackError as e:
-            errors.append(str(e))
+    vpack = pack if pack and pack["provider"] == "vulu" else None
 
     if not NAME_RE.match(values["name"]):
         errors.append(_t("Ad 1-32 karakter olmalı; harf, rakam, tire ve alt çizgi içerebilir (boşluk yok)."))
@@ -298,18 +291,18 @@ async def create_instance(
         with get_conn() as conn:
             cur = conn.execute(
                 "INSERT INTO instances (name, path, port, java_path, jar_file, jvm_args, ram_mb, "
-                "mc_version, loader, java_major, launch_type, args_file, jvm_preset, profile_id, modpack_slug, modpack_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "mc_version, loader, java_major, launch_type, args_file, jvm_preset, profile_id, modpack_provider, modpack_slug, modpack_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (values["name"], str(folder), port_i, values["java_path"] or "java",
                  values["jar_file"], values["jvm_args"], ram_mb,
                  values["mc_version"] or None, values["loader"], java_major,
                  launch_type, values["args_file"] or None, values["jvm_preset"], values["profile_id"] or None,
-                 pack["slug"] if pack else None, pack["version_id"] if pack else None),
+                 *((pack["provider"], pack["slug"], pack["version_id"]) if pack and not vpack else (None, None, None))),
             )
             iid = cur.lastrowid
             if vpack:
                 # Kapatılırsa çevrimdışı (lisanssız) oyunculara açık bir sunucuya döner
                 conn.execute("UPDATE instances SET vulu_pack_id = ?, vulu_pack_revision = ?, vulu_exclusive = ?, vulu_prev_props = ? WHERE id = ?",
-                             (vpack["id"], int(vpack.get("revision") or 1), 1 if exclusive else 0,
+                             (vpack["slug"], int(vpack["version_id"].removeprefix("r")), 1 if exclusive else 0,
                               json.dumps({"online-mode": "false", "enforce-secure-profile": "true"}) if exclusive else None, iid))
     except sqlite3.IntegrityError:
         errors.append(_t("Bu isimde bir sunucu zaten var."))
@@ -328,8 +321,11 @@ async def instance_detail(request: Request, iid: int):
     if not inst:
         raise HTTPException(404, _t("Sunucu bulunamadı"))
     jar_info = read_jar_info(Path(inst["path"]))
-    return templates.TemplateResponse(request, "instance_detail.html", {"inst": inst, "jar_info": jar_info, "profile": get_profile(inst.get("profile_id")),
-                         "mods_info": read_mods_info(Path(inst["path"])), "vulu_pack": read_vulu_installed(Path(inst["path"]))})
+    r = packsvc.ref(inst)
+    return templates.TemplateResponse(request, "instance_detail.html", {
+        "inst": inst, "jar_info": jar_info, "profile": get_profile(inst.get("profile_id")), "mods_info": read_mods_info(Path(inst["path"])),
+        "pack": packsvc.installed(inst), "pack_source": packs.provider(r[0]).name if r else "", "pack_pending": packsvc.needs_install(inst),
+        "pack_manual": len(packsvc.pending_manual(inst)) if r else 0})
 
 
 @router.post("/instances/{iid}/delete")
@@ -386,5 +382,5 @@ async def instance_action(iid: int, action: str):
     elif action == "kill":
         await launcher.kill(iid)
     else:
-        raise HTTPException(404, "Bilinmeyen eylem")
+        raise HTTPException(404, _t("Bilinmeyen eylem"))
     return {"ok": True}

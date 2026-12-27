@@ -15,7 +15,7 @@ class FileError(Exception):
 BAD = re.compile(r'[\x00-\x1f<>:"|?*\\]')
 NAME_OK = re.compile(r'^[^\x00-\x1f<>:"/\\|?*]{1,150}$')
 WIN_RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
-PANEL_FILES = {".vulu-jar.json", ".vulu-mods.json", ".vulu-modpack.json", "user_jvm_args.txt"}   # panel yönetir: salt okunur
+PANEL_FILES = {".vulu-jar.json", ".vulu-mods.json", ".vulu-modpack.json", ".vulu-staging", "user_jvm_args.txt"}   # panel yönetir: salt okunur
 UPLOAD_DENY = {".exe", ".bat", ".cmd", ".ps1", ".vbs", ".scr", ".com", ".msi", ".sh", ".dll", ".so", ".dylib", ".lnk"}
 TEXT_EXT = {".txt", ".properties", ".json", ".json5", ".yml", ".yaml", ".toml", ".cfg", ".conf", ".ini", ".log", ".md",
             ".mcmeta", ".csv", ".snbt", ".js", ".zs", ".secrets", ".list", ".xml", ""}

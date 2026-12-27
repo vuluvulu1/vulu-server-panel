@@ -6,8 +6,8 @@
 {% if not embed %}{{ page_header("Yeni sunucu", "Yükleyiciyi ve sürümü seç, ardından sunucuyu adlandır") }}{% endif %}
 <div id="new-root">
 {% if embed %}
-  {% if values.vulupack_id %}{{ wizard_back("/vulupacks", "Paket seçimi") }}
-  {% elif values.modpack_slug %}{{ wizard_back("/modpacks", "Modpack seçimi") }}
+  {% if values.pack_provider == "vulu" %}{{ wizard_back("/vulupacks", "Paket seçimi") }}
+  {% elif values.pack_slug %}{{ wizard_back("/modpacks?source=" ~ values.pack_provider, "Modpack seçimi") }}
   {% elif profile %}{{ wizard_back("/profiles", "Profil seçimi") }}
   {% else %}{{ wizard_back("/instances/create", "Başlangıç seçimi") }}{% endif %}
 {% endif %}
@@ -19,14 +19,14 @@
   'forge': ('Forge', _("Klasik büyük modpack'ler (eski sürümler)."), 'bi-hammer'),
   'neoforge': ('NeoForge', _("Forge'un yeni nesli (1.20.2+)."), 'bi-gem'),
 } %}
-{% set fixed = values.modpack_slug or values.vulupack_id %}
+{% set fixed = values.pack_slug %}
 {% set start_step = 2 if (errors or profile or fixed) else 1 %}
 <form id="instance-form" method="post" action="/instances{{ '?embed=1' if embed }}" class="nf" data-step="{{ start_step }}" data-fixed="{{ '1' if fixed else '' }}">
   {% if profile %}<input type="hidden" name="profile_id" value="{{ profile.id }}">{% endif %}
   {% if fixed %}
-  <input type="hidden" name="modpack_slug" value="{{ values.modpack_slug }}">
-  <input type="hidden" name="modpack_version" value="{{ values.modpack_version }}">
-  <input type="hidden" name="vulupack_id" value="{{ values.vulupack_id }}">
+  <input type="hidden" name="pack_provider" value="{{ values.pack_provider }}">
+  <input type="hidden" name="pack_slug" value="{{ values.pack_slug }}">
+  <input type="hidden" name="pack_version" value="{{ values.pack_version }}">
   {% endif %}
 
   {% if not fixed %}
@@ -78,8 +78,8 @@
     <div class="nf-summary">
       <i class="bi bi-box-seam"></i>
       <div class="flex-grow-1">
-        {% if fixed %}<div class="fw-semibold">{{ values.modpack_label }}</div>
-        <div class="small text-body-secondary">{{ "vulu Pack" if values.vulupack_id else "Modrinth modpack" }} · <span id="sum-loader">{{ LOADER_INFO.get(values.loader, (values.loader,))[0] }}</span> <span id="sum-version">{{ values.mc_version }}</span> · {{ _("sürüm, yükleyici ve modlar paketten gelir") }}</div>
+        {% if fixed %}<div class="fw-semibold">{{ values.pack_label }}</div>
+        <div class="small text-body-secondary">{{ values.pack_source }} · <span id="sum-loader">{{ LOADER_INFO.get(values.loader, (values.loader,))[0] }}</span> <span id="sum-version">{{ values.mc_version }}</span> · {{ _("sürüm, yükleyici ve modlar paketten gelir") }}</div>
         {% else %}<div class="fw-semibold"><span id="sum-loader">{{ LOADER_INFO.get(values.loader, (values.loader,))[0] }}</span> <span id="sum-version">{{ values.mc_version }}</span></div>
         <div class="small text-body-secondary">{% if profile %}{{ _("Profil") }}: {{ profile.name }}{% if profile.description %} · {{ profile.description }}{% endif %}{% else %}{{ _("Seçtiğin yükleyici ve Minecraft sürümü") }}{% endif %}</div>{% endif %}
       </div>
@@ -172,7 +172,7 @@
       </div>
     </details>
 
-    {% if values.vulupack_id %}
+    {% if values.pack_provider == 'vulu' %}
     <div class="form-check form-switch mt-3">
       <input class="form-check-input" type="checkbox" role="switch" id="vulu_exclusive" name="vulu_exclusive" {{ 'checked' if values.vulu_exclusive else '' }}>
       <label class="form-check-label" for="vulu_exclusive">{{ _("vulu Launcher'a özel") }}</label>

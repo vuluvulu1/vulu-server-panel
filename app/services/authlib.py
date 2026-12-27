@@ -87,10 +87,10 @@ async def ensure_jar(log) -> Path:
 
 async def prefetched_metadata() -> str | None:
     """vulu-api'nin kök bilgisi (base64). Sunucu açılırken ajan tekrar sormasın diye önceden verilir.
-    Ücretsiz sunucu uykudan uyanırken bir dakika kadar sürebilir; alınamazsa None (ajan kendisi sorar)."""
+    Alınamazsa None (ajan kendisi sorar)."""
     try:
         async with new_client() as c:
-            r = await c.get(api_root() + "/", timeout=75)
+            r = await c.get(api_root() + "/", timeout=20)
             r.raise_for_status()
             data = r.json()
         if "signaturePublickey" not in data:

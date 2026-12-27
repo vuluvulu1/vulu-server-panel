@@ -98,7 +98,7 @@ def _forge(data: bytes, env_out: dict, neo: bool = False) -> tuple[list[str], li
             if required and str(d.get("side", "BOTH")).upper() in ("BOTH", "SERVER"):
                 if x := _clean(d.get("modId")):
                     deps.append(x)
-    env_out["client_only"] = False
+    env_out["client_only"] = t.get("clientSideOnly") is True   # Forge/NeoForge: "sunucuda yükleme" bildirimi
     return ids, deps, (ids[0] if ids else None), ", ".join(names[:3])
 
 
@@ -136,6 +136,17 @@ def _scan_zip(z: zipfile.ZipFile, label: str, out: dict, depth: int) -> None:
                 _scan_zip(nz, label, out, depth + 1)
         except (zipfile.BadZipFile, OSError, RuntimeError):
             pass
+
+
+def jar_is_client_only(jar: Path | bytes) -> bool:
+    """Jar kendini yalnızca istemci modu olarak tanımlıyor mu (okunamayan jar için False)."""
+    out = {"provided": set(), "requires": {}, "client_only": [], "unreadable": []}
+    try:
+        with zipfile.ZipFile(io.BytesIO(jar) if isinstance(jar, bytes) else jar) as z:
+            _scan_zip(z, "jar", out, 0)
+    except (zipfile.BadZipFile, OSError, RuntimeError):
+        return False
+    return bool(out["client_only"])
 
 
 def check_mods(mods_dir: Path) -> dict:

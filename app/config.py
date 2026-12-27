@@ -6,8 +6,10 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
-DATA_DIR = BASE_DIR / "data"
-INSTANCES_DIR = BASE_DIR / "instances"
+# Verinin durduğu yer panelin kendi klasörüdür; VULU_HOME yalnızca testler ve denemeler içindir
+HOME_DIR = Path(os.environ["VULU_HOME"]).resolve() if os.environ.get("VULU_HOME") else BASE_DIR
+DATA_DIR = HOME_DIR / "data"
+INSTANCES_DIR = HOME_DIR / "instances"
 DB_PATH = DATA_DIR / "panel.db"
 
 from . import panel_settings as _ps  # noqa: E402
@@ -18,7 +20,7 @@ HOST = _PANEL.get("host") or os.getenv("PANEL_HOST", "127.0.0.1")
 PORT = int(_PANEL.get("port") or os.getenv("PANEL_PORT", "8000"))
 SUPERVISED = os.getenv("VULU_SUPERVISED") == "1"          # run.py gözetiminde mi (panelden yeniden başlatma için)
 
-RUNTIMES_DIR = BASE_DIR / "runtimes"
+RUNTIMES_DIR = HOME_DIR / "runtimes"
 
 # Dış servis adresleri (testlerde sahte sunucuya yönlendirmek için env ile değiştirilebilir)
 ADOPTIUM_API = os.getenv("VULU_ADOPTIUM_API", "https://api.adoptium.net/v3")
@@ -50,6 +52,11 @@ NEOFORGE_MAVEN = os.getenv("VULU_NEOFORGE_MAVEN", "https://maven.neoforged.net/r
 MODRINTH_API = os.getenv("VULU_MODRINTH_API", "https://api.modrinth.com/v2")
 # Mod dosyaları yalnızca bu sunuculardan indirilir (başka adrese yönlendirilen dosyalar reddedilir)
 MODRINTH_CDN_HOSTS = [h.strip().lower() for h in os.getenv("VULU_MODRINTH_CDN", "cdn.modrinth.com,cdn-raw.modrinth.com").split(",") if h.strip()]
+
+# FTB modpack'leri (herkese açık API, anahtar gerekmez)
+FTB_API = os.getenv("VULU_FTB_API", "https://api.feed-the-beast.com/v1/modpacks/public")
+# Testler için ek indirme sunucuları (normalde boş); CurseForge ve FTB dosyaları yalnızca kendi sunucularından iner
+PACK_EXTRA_HOSTS = {h.strip().lower() for h in os.getenv("VULU_PACK_HOSTS", "").split(",") if h.strip()}
 
 BACKUPS_DIR = DATA_DIR / "backups"
 

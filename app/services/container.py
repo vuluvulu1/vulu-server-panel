@@ -1,6 +1,6 @@
 """Uygulama genelinde paylaşılan servis örnekleri (tek yerden bağlanır)."""
-from ..config import (BACKUPS_DIR, ADOPTIUM_API, CACHE_DIR, DATA_DIR, FABRIC_API, FORGE_MAVEN, MOJANG_EXTRA_HOSTS, MODRINTH_API, MODRINTH_CDN_HOSTS, MOJANG_MANIFEST_URL,
-                      NEOFORGE_MAVEN, PAPER_API, RUNTIMES_DIR)
+from ..config import (BACKUPS_DIR, ADOPTIUM_API, CACHE_DIR, DATA_DIR, FABRIC_API, FORGE_MAVEN, FTB_API, MOJANG_EXTRA_HOSTS, MODRINTH_API, MODRINTH_CDN_HOSTS, MOJANG_MANIFEST_URL,
+                      NEOFORGE_MAVEN, PACK_EXTRA_HOSTS, PAPER_API, RUNTIMES_DIR)
 from .backup import BackupManager
 from .fabric import FabricManager
 from .forge import ForgeManager
@@ -8,12 +8,16 @@ from .java_manager import JavaManager
 from .jobs import JobManager
 from .launcher import InstanceLauncher
 from .minecraft import MinecraftService
-from .modpack import ModpackManager
+from .curseforge import CurseForge, CurseForgePacks
+from .ftb import FtbPacks
+from .modpack import ModrinthPacks
 from .modrinth import ModManager
+from .packs import PackService
 from .paper import PaperManager
 from .vanilla import VanillaManager
 from .process import process_manager
 from .stats import StatsService
+from .vulupacks import VuluPacks
 
 jobs = JobManager()
 minecraft = MinecraftService(MOJANG_MANIFEST_URL, DATA_DIR)
@@ -25,14 +29,17 @@ neoforge = ForgeManager("neoforge", NEOFORGE_MAVEN, CACHE_DIR / "neoforge", jobs
 vanilla = VanillaManager(minecraft, CACHE_DIR / "vanilla", jobs, MOJANG_EXTRA_HOSTS)
 installers = {"vanilla": vanilla, "paper": paper, "fabric": fabric, "forge": forge, "neoforge": neoforge}   # panelin kurabildiği yükleyiciler
 mods = ModManager(MODRINTH_API, MODRINTH_CDN_HOSTS, jobs)
-modpacks = ModpackManager(MODRINTH_API, MODRINTH_CDN_HOSTS, CACHE_DIR / "modpacks", jobs, mods)
-launcher = InstanceLauncher(process_manager, java, installers, mods, modpacks, minecraft)
-from .vulupacks import VuluPacks  # noqa: E402
-
-vulupacks = VuluPacks(jobs, mods)
-launcher.vulupacks = vulupacks
-stats = StatsService(process_manager)
+curseforge = CurseForge(PACK_EXTRA_HOSTS)
+vulupacks = VuluPacks(mods)
+packs = PackService(jobs, {
+    "modrinth": ModrinthPacks(MODRINTH_CDN_HOSTS, CACHE_DIR / "modpacks", mods),
+    "curseforge": CurseForgePacks(curseforge, CACHE_DIR / "modpacks", mods),
+    "ftb": FtbPacks(FTB_API, PACK_EXTRA_HOSTS),
+    "vulu": vulupacks,
+})
 backups = BackupManager(BACKUPS_DIR, jobs, process_manager)
+launcher = InstanceLauncher(process_manager, java, installers, mods, packs, backups, minecraft)
+stats = StatsService(process_manager)
 from .scheduler import Scheduler  # noqa: E402
 
 scheduler = Scheduler(launcher, backups, process_manager)

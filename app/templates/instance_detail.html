@@ -39,7 +39,7 @@
     <span class="text-body-secondary">
       {% if jar_info %}{{ jar_info.label or ('Paper ' ~ jar_info.version ~ ' · build #' ~ jar_info.build ~ ' (' ~ jar_info.channel ~ ')') }}{% else %}{{ _("Jar henüz indirilmedi (ilk başlatmada otomatik indirilir)") }}{% endif %}
     </span>
-    <button id="paper-update-btn" class="btn btn-sm btn-outline-secondary" type="button"><i class="bi bi-arrow-repeat"></i> {{ _("Jar'ı güncelle") }}</button>
+    {% if not pack_source %}<button id="paper-update-btn" class="btn btn-sm btn-outline-secondary" type="button"><i class="bi bi-arrow-repeat"></i> {{ _("Jar'ı güncelle") }}</button>{% endif %}
   </div>
   {% endif %}
 
@@ -50,14 +50,16 @@
   </div>
   {% endif %}
 
-  {% if inst["vulu_pack_id"] %}
-  <div class="d-flex justify-content-between align-items-center mb-2 small" id="vulupack-row" data-instance-id="{{ inst['id'] }}">
-    <span class="text-body-secondary"><i class="bi bi-stars"></i> vulu Pack:
-      {% if vulu_pack %}{{ vulu_pack.name }} · rev {{ vulu_pack.revision }}{% if vulu_pack.skipped_client %} · {{ _("{n} istemci içeriği atlandı", n=vulu_pack.skipped_client|length) }}{% endif %}
-      {% else %}{{ _("henüz kurulmadı (ilk başlatmada kurulur)") }}{% endif %}
-      {% if vulu_pack and inst["vulu_pack_revision"] and inst["vulu_pack_revision"] != vulu_pack.revision %} · <span class="text-warning">{{ _("rev {r} başlatınca kurulacak", r=inst["vulu_pack_revision"]) }}</span>{% endif %}
+  {% if pack_source %}
+  <div class="pack-row small{{ ' attention' if pack_manual else '' }}" id="pack-row" data-instance-id="{{ inst['id'] }}">
+    <i class="bi bi-box-seam"></i>
+    <span class="text-body-secondary min-w-0 flex-grow-1">{{ pack_source }}:
+      {% if pack %}<span class="text-body">{{ pack.title }}</span> · {{ pack.version }}{% else %}{{ _("paket ilk başlatmada kurulacak") }}{% endif %}
+      {% if pack_manual %} · <span class="text-warning">{{ _("{n} dosyayı senin indirmen gerekiyor", n=pack_manual) }}</span>
+      {% elif pack and pack_pending %} · <span class="text-warning">{{ _("yeni sürüm başlatınca kurulacak") }}</span>{% endif %}
+      <span id="pack-new" class="text-warning"></span>
     </span>
-    <button id="vulupack-update-btn" class="btn btn-sm btn-outline-secondary" type="button"><i class="bi bi-arrow-repeat"></i> {{ _("Paketi güncelle") }}</button>
+    <a id="pack-open" class="btn btn-sm {{ 'btn-primary' if pack_manual else 'btn-outline-secondary' }}" href="/instances/{{ inst['id'] }}/pack" data-modal="{{ _('Paket') }} · {{ inst['name'] }}" data-modal-reload="1">{{ _("Dosyaları yükle") if pack_manual else _("Paket") }}</a>
   </div>
   {% endif %}
 
@@ -79,7 +81,7 @@
   <div id="console-output" class="console"></div>
 
   <div class="input-group mt-2">
-    <span class="input-group-text">{{ _("&gt;") }}</span>
+    <span class="input-group-text">&gt;</span>
     <input id="console-input" class="form-control font-monospace" placeholder="{{ _("Komut yaz (örn. list, say merhaba)") }}" autocomplete="off" disabled>
     <button id="console-send" class="btn btn-primary" disabled>{{ _("Gönder") }}</button>
   </div>
@@ -91,7 +93,7 @@
 </form>
 {% endblock %}
 
-{% block scripts %}<script src="/static/js/vendor/chart.umd.js?v={{ asset_v() }}"></script><script src="/static/js/vulupack_server.js?v={{ asset_v() }}"></script>
+{% block scripts %}<script src="/static/js/vendor/chart.umd.js?v={{ asset_v() }}"></script>
 <script src="/static/js/stats.js?v={{ asset_v() }}"></script>
 <script src="/static/js/console.js?v={{ asset_v() }}"></script>
 <script src="/static/js/playit.js?v={{ asset_v() }}"></script>{% endblock %}

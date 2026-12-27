@@ -79,7 +79,7 @@ async def backups_restore(iid: int, b: FileBody):
     inst = _inst(iid)
     if launcher.pm.status(iid) not in STOPPED:
         raise HTTPException(409, _t("Geri yüklemek için önce sunucuyu durdur."))
-    if jobs.find_running(f"backup-{iid}") or any(j.status == "running" and (j.key or "").endswith(f"-{iid}") for j in jobs._jobs.values()):
+    if jobs.find_running_for(iid):
         raise HTTPException(409, _t("Bu sunucu için başka bir işlem sürüyor; bitmesini bekle."))
     try:
         return {"job_id": backups.ensure_restore_job(inst, b.file).id}

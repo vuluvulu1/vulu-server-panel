@@ -106,10 +106,19 @@
       else if (m.type === 'meta' && Number.isInteger(m.java_major)) {
         const j = document.getElementById('meta-java'); if (j) j.textContent = _t('Java ') + m.java_major + ' · ';
       }
+      else if (m.type === 'pack_manual') openPack();
+      else if (m.type === 'pack_installed') setTimeout(() => location.reload(), 600);
       else if (m.type === 'error') addLines(['[panel] ' + m.message]);
     };
     ws.onclose = () => setTimeout(connect, Math.min(1000 * 2 ** retry++, 8000));
   }
+
+  // Paketin elle indirilmesi gereken dosyaları var: Paket penceresini aç
+  const packLink = document.getElementById('pack-open');
+  function openPack() { if (packLink && !VuluModal.isOpen()) packLink.click(); }
+  if (packLink) fetch(`/api/instances/${id}/pack/latest`).then(r => r.ok ? r.json() : {}).then(j => {
+    if (j.newer) document.getElementById('pack-new').textContent = ' · ' + _t('yeni sürüm var: {v}', { v: j.number });
+  }).catch(() => {});
 
   function sendCmd() {
     const v = input.value.trim();

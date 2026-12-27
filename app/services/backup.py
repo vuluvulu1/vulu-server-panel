@@ -17,12 +17,17 @@ import time
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from ..db import get_instance
+from ..db import get_instance, update_instance
 from .jobs import Job, JobError, JobManager
+from . import packs
+from .packcore import clear_staging
 from .properties import read_properties
 from ..i18n import _t
 
-EXCLUDE_TOP = {"logs", "crash-reports", "cache", ".fabric", "debug"}
+EXCLUDE_TOP = {"logs", "crash-reports", "cache", ".fabric", "debug", ".vulu-staging"}
+# Tam yedekle birlikte saklanan sunucu kaydı: geri yüklenince sürüm, yükleyici ve paket bilgisi de o güne döner
+DB_FIELDS = ("mc_version", "loader", "java_major", "launch_type", "jar_file", "args_file", "modpack_provider", "modpack_slug", "modpack_version",
+             "vulu_pack_id", "vulu_pack_revision")
 SKIP_SUFFIX = (".part", ".vulu-tmp", ".lck")
 FILE_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}_(full|world)_\d{8}-\d{6}(_[a-z0-9-]{1,20})?(~\d{1,2})?\.zip$")
 MAX_TOTAL = 64 * 2**30
@@ -191,7 +196,8 @@ class BackupManager:
                         loop.call_soon_threadsafe(job.update, 3 + 95 * done / total, "zip", f"[{n}/{len(files)}] {arc[-80:]}")
                 zf.comment = json.dumps({"vulu": 1, "instance": inst["name"], "mode": mode, "note": note[:80],
                                          "mc_version": inst.get("mc_version"), "loader": inst.get("loader"),
-                                         "created": time.strftime("%Y-%m-%d %H:%M:%S"), "files": n}).encode("utf-8")
+                                         "created": time.strftime("%Y-%m-%d %H:%M:%S"), "files": n,
+                                         "db": self._db_state(inst) if mode == "full" else None}).encode("utf-8")
             os.replace(part, out)
         except OSError as e:
             raise JobError(_t('Yedek yazılamadı: {e}', e=e))
@@ -199,13 +205,25 @@ class BackupManager:
             part.unlink(missing_ok=True)
         return {"file": name, "size": out.stat().st_size, "files": n}
 
+    @staticmethod
+    def _db_state(inst: dict) -> dict:
+        """Yedekteki dosyalarla uyumlu sunucu kaydı. Bekleyen bir paket güncellemesi varsa kurulu olan sürüm yazılır."""
+        d = {k: inst.get(k) for k in DB_FIELDS}
+        have = str((inst.get("installed_pack") or packs.installed(inst) or {}).get("version_id") or "")
+        if have and d["vulu_pack_id"]:
+            d["vulu_pack_revision"] = int(have.removeprefix("r"))
+        elif have and d["modpack_slug"]:
+            d["modpack_version"] = have
+        return d
+
     # ---------- geri yükleme ----------
-    def ensure_restore_job(self, inst: dict, filename: str) -> Job:
+    def ensure_restore_job(self, inst: dict, filename: str, keep_world: bool = False) -> Job:
+        """keep_world: tam yedekten dünya dışındaki her şey geri yüklenir (oyuncuların ilerlemesi kalır)."""
         p = self.path_for(inst, filename)
         return self.jobs.start("restore", _t('{name} geri yükleniyor', name=inst['name']), f"restore-{inst['id']}",
-                               lambda j: self._restore(j, inst, p))
+                               lambda j: self._restore(j, inst, p, keep_world))
 
-    async def _restore(self, job: Job, inst: dict, zpath: Path) -> dict:
+    async def _restore(self, job: Job, inst: dict, zpath: Path, keep_world: bool = False) -> dict:
         if self.pm.status(inst["id"]) not in ("stopped", "crashed"):
             raise JobError(_t("Geri yüklemek için önce sunucuyu durdur."))
         job.update(1, "check", _t("Yedek denetleniyor…"))
@@ -218,7 +236,12 @@ class BackupManager:
             safety = await asyncio.to_thread(self._zip, _Quiet(), inst, folder, mode, "auto:geri-yukleme-oncesi",
                                              asyncio.get_running_loop()) if self._collect(folder, mode) else None
         loop = asyncio.get_running_loop()
-        await asyncio.to_thread(self._apply, job, folder, zpath, mode, names, loop)
+        keep = set(world_dirs(folder)) if keep_world and mode == "full" else set()
+        await asyncio.to_thread(self._apply, job, folder, zpath, mode, names, loop, keep)
+        db = {k: v for k, v in (meta.get("db") or {}).items() if k in DB_FIELDS} if mode == "full" else {}
+        if db:
+            update_instance(inst["id"], **db, pack_options=None)
+        clear_staging(folder)
         return {"mode": mode, "safety": safety["file"] if safety else None}
 
     @staticmethod
@@ -240,14 +263,14 @@ class BackupManager:
                 raise JobError(_t("Yedek güvensiz dosya yolları içeriyor; geri yüklenmedi."))
         return meta, names
 
-    def _apply(self, job: Job, folder: Path, zpath: Path, mode: str, names: list[str], loop) -> None:
+    def _apply(self, job: Job, folder: Path, zpath: Path, mode: str, names: list[str], loop, keep: set[str] = frozenset()) -> None:
         root = folder.resolve()
         # 1) değiştirilecek içeriği kaldır
         if mode == "world":
             targets = {PurePosixPath(n).parts[0] for n in names} | set(world_dirs(folder))
         else:
             targets = {p.name for p in folder.iterdir() if p.name not in EXCLUDE_TOP}
-        for t in targets:
+        for t in targets - keep:
             p = folder / t
             if p.resolve().parent != root:
                 continue
@@ -257,7 +280,7 @@ class BackupManager:
                 _rmtree(p)
         # 2) çıkar
         with zipfile.ZipFile(zpath) as zf:
-            infos = [i for i in zf.infolist() if not i.is_dir()]
+            infos = [i for i in zf.infolist() if not i.is_dir() and PurePosixPath(i.filename).parts[0] not in keep]
             for k, i in enumerate(infos, 1):
                 dest = (folder / i.filename).resolve()
                 if not dest.is_relative_to(root):

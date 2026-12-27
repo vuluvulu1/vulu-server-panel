@@ -32,8 +32,8 @@ class Upgrader:
 
     async def check(self, inst: dict, new_ver: str) -> dict:
         """Ön kontrol (hata varsa JobError). Arayüz onay penceresi için özet döndürür."""
-        if inst.get("modpack_slug"):
-            raise JobError(_t("Bu sunucu bir modpack'ten kuruldu; sürümü modpack belirler, buradan değiştirilemez."))
+        if inst.get("modpack_slug") or inst.get("vulu_pack_id"):
+            raise JobError(_t("Bu sunucu bir paketten kuruldu; sürümü paket belirler. Paket penceresinden başka bir paket sürümüne geçebilirsin."))
         loader = inst.get("loader") or "vanilla"
         mgr = self.installers.get(loader)
         if not mgr:
