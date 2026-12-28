@@ -122,7 +122,8 @@
   // ---------- sürümler ----------
   async function loadVersions() {
     const sel = $('pack-version');
-    try { versions = (await api('/versions')).items; }
+    let newer = null;
+    try { ({ items: versions, newer } = await api('/versions')); }
     catch (e) { sel.replaceChildren(el('option', '', _t('Sürümler alınamadı'))); note('warning', String(e.message || e)); return; }
     const have = state && state.installed && state.installed.version_id;
     listed = have || '';
@@ -133,9 +134,9 @@
       o.value = v.id; o.disabled = !v.supported;
       return o;
     }));
-    const latest = versions.find(v => v.supported && v.type === 'release') || versions.find(v => v.supported);
-    if (latest) sel.value = (cur && versions.indexOf(cur) < versions.indexOf(latest) ? cur : latest).id;
-    if (latest && have && !state.pending && latest.id !== have && !(cur && versions.indexOf(cur) < versions.indexOf(latest))) note('info', _t('Yeni sürüm var: {v}', { v: latest.number }));
+    const next = versions.find(v => v.id === newer), pick = next || cur || versions.find(v => v.supported);
+    if (pick) sel.value = pick.id;
+    if (next && have && !state.pending) note('info', _t('Yeni sürüm var: {v}', { v: next.number }));
     refreshButton(); pendingRow();
   }
   function refreshButton() {

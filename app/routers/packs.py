@@ -76,7 +76,9 @@ async def pack_versions(iid: int):
     inst = _inst(iid)
     provider, slug, _wanted = packsvc.ref(inst)
     try:
-        return {"items": await packs.provider(provider).versions(slug)}
+        items = await packs.provider(provider).versions(slug)
+        newer = packsvc.newer_version(items, (packsvc.installed(inst) or {}).get("version_id"))
+        return {"items": items, "newer": newer["id"] if newer else None}
     except PackError as e:
         raise HTTPException(502, str(e))
 

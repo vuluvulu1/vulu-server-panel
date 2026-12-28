@@ -39,14 +39,17 @@ class Net:
     def __call__(self, req: httpx.Request) -> httpx.Response:
         url = str(req.url)
         self.calls.append(f"{req.method} {url}")
+        media = url.replace("//mediafilez.forgecdn.net/", "//edge.forgecdn.net/")      # asıl dosya sunucusu: aynı dosyalar
         for rx, reply, method in self.routes:
-            if rx.search(url) and method in ("", req.method):
+            if (rx.search(url) or rx.search(media)) and method in ("", req.method):
                 out = reply(req) if callable(reply) else reply
                 if isinstance(out, httpx.Response):
                     return out
                 if isinstance(out, int):
                     return httpx.Response(out, json={"error": f"hata {out}"})
                 if isinstance(out, bytes):
+                    if req.url.host == "edge.forgecdn.net":         # gerçeği gibi: Range'e 404, düz isteğe yönlendirme
+                        return httpx.Response(404) if "range" in req.headers else httpx.Response(302, headers={"location": url.replace("//edge.", "//mediafilez.")})
                     return ranged(req, out)
                 return httpx.Response(200, json=out)
         return httpx.Response(599, text=f"tanımsız adres: {url}")

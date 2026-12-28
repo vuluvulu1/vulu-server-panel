@@ -522,3 +522,15 @@ def test_unexpected_error_does_not_leave_server_preparing(fabric, monkeypatch):
     update(inst, "r2")
     assert pm.status(inst["id"]) == "stopped" and not launcher._prep
     assert get_instance(inst["id"])["status"] == "stopped"
+
+
+# ---------------------------------------------------------------- "yeni sürüm var" kuralı
+def test_newer_version_rule():
+    v = lambda i, typ="release", mc="1.21.1", ok=True: {"id": i, "type": typ, "mc": mc, "supported": ok}
+    pick = lambda vs, have: (packsvc.newer_version(vs, have) or {}).get("id")
+    beta = [v("b2", "beta", "26.4.1"), v("b1", "beta", "26.4.1"), v("r1", mc="26.1.2")]
+    assert pick(beta, "b2") is None                                           # kararlı ama daha eski sürüm "yeni" değildir
+    assert pick(beta, "b1") == "b2" and pick(beta, "r1") is None              # beta yalnızca beta kullanana önerilir
+    late = [v("eski-duzeltme", mc="1.20.1"), v("c", ok=False), v("b"), v("a")]
+    assert pick(late, "a") == "b" and pick(late, "b") is None
+    assert pick(late, "listede-yok") == "eski-duzeltme"

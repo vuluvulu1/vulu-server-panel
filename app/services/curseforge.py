@@ -146,7 +146,7 @@ class CurseForge:
             return "path", None
         urls = self.urls(file)
         rec = make_file(rel, urls or ["-"], sha1=_sha1(file), size=file.get("fileLength") or 0, title=str((mod or {}).get("name") or file.get("displayName") or ""),
-                        project=f"cf:{file['modId']}", version=str(file.get("displayName") or ""))
+                        project=f"cf:{file['modId']}", version=str(file.get("displayName") or "").removesuffix(".jar"))
         if not rec:
             return "hash", None
         if urls:
@@ -175,6 +175,9 @@ class CurseForge:
                          "manual": m.get("allowModDistribution") is False,
                          "mc": "" if not mcs else mcs[-1] if len(mcs) == 1 else f"{mcs[0]}–{mcs[-1]}",
                          "loaders": sorted({TYPE_LOADER[x["modLoader"]] for x in idx if x.get("modLoader") in TYPE_LOADER})})
+        if q:                                             # CurseForge indirilmeye göre sıralar; adı aramaya uyanlar öne gelir
+            want = q.casefold()
+            hits.sort(key=lambda h: 0 if want in (h["title"].casefold(), h["name"]) else 1 if h["title"].casefold().startswith(want) else 2 if want in h["title"].casefold() else 3)
         total = min(int((d.get("pagination") or {}).get("totalCount") or 0), 10000)
         return {"hits": hits, "total": total, "next": offset + len(d["data"])}
 

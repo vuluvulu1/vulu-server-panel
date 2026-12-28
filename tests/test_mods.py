@@ -174,6 +174,15 @@ def test_pack_mods_are_labelled():
     assert (x["title"], x["version"], x["kind"]) == ("Güzel Mod", "3", "pack")
 
 
+def test_curseforge_search_puts_name_matches_first(net):
+    net.on(r"/curseforge/search", {"data": [{"id": i, "name": n, "slug": n.lower().replace(" ", "-")} for i, n in
+                                            enumerate(["Xaero's Minimap", "Slice for Create", "Create Addons", "Create"], 1)], "pagination": {"totalCount": 4}})
+    res = run(curseforge.search(6, "create"))
+    assert [h["title"] for h in res["hits"]] == ["Create", "Create Addons", "Slice for Create", "Xaero's Minimap"]
+    curseforge._memo.clear()
+    assert [h["project_id"] for h in run(curseforge.search(6, ""))["hits"]] == ["1", "2", "3", "4"]
+
+
 # ---------------------------------------------------------------- çökme analizi
 def _crash(inst, lines, report=""):
     d = folder(inst)

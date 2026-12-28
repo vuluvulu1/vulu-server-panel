@@ -7,6 +7,7 @@ hazırlıkta istenen sürüme geçer (launcher).
 from __future__ import annotations
 
 import json
+import re
 import time
 import zipfile
 from pathlib import Path
@@ -86,6 +87,28 @@ def pending_manual(inst: dict) -> list[dict]:
     except (OSError, ValueError, KeyError, TypeError):
         return []
     return packcore.missing_manual(folder, {"manual": items, "version_id": r[2]})
+
+
+_RANK = {"release": 0, "beta": 1, "alpha": 2}
+
+
+def _mc_key(mc: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in mc.split(".")) if re.fullmatch(r"\d+(\.\d+)+", mc or "") else ()
+
+
+def newer_version(versions: list[dict], have: str | None) -> dict | None:
+    """Listede (yeniden eskiye) kurulu sürümden sonra çıkmış, önerilecek sürüm. Kararlı sürüm kullanana beta önerilmez;
+    eski bir Minecraft sürümü için sonradan çıkmış düzeltme de yeni sürüm sayılmaz."""
+    i = next((n for n, v in enumerate(versions) if v["id"] == have), None)
+    cur = versions[i] if i is not None else None
+    level = _RANK.get(cur["type"], 0) if cur else 0
+    for v in versions[:i]:
+        if not v["supported"] or _RANK.get(v["type"], 3) > level:
+            continue
+        if cur and _mc_key(v["mc"]) and _mc_key(v["mc"]) < _mc_key(cur["mc"]):
+            continue
+        return v
+    return None
 
 
 class PackService:
@@ -192,5 +215,11 @@ class PackService:
         """En yeni kararlı sürüm ve kurulu sürümden yeni olup olmadığı."""
         r = ref(inst)
         info = await self.info(r[0], r[1])
+        have = r[2] or (installed(inst) or {}).get("version_id")
+        if have and info["version_id"] != have:
+            vs = await self.provider(r[0]).versions(r[1])
+            if any(v["id"] == have for v in vs):          # kurulu sürüm listede: son kararlı sürüm ondan eski olabilir (beta kuruluysa)
+                v = newer_version(vs, have)
+                return {**(v and {k: v[k] for k in ("id", "number", "mc", "loader")} or {}), "newer": bool(v)}
         return {"id": info["version_id"], "number": info["version_number"], "mc": info["mc_version"], "loader": info["loader"],
                 "newer": info["version_id"] not in (r[2], (installed(inst) or {}).get("version_id"))}

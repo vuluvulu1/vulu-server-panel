@@ -24,6 +24,10 @@ class RemoteZipError(Exception):
 class _RangeFile(io.RawIOBase):
     def __init__(self, client: httpx.Client, url: str) -> None:
         self.c, self.url, self.pos, self.blocks, self.read_total = client, url, 0, {}, 0
+        # Asıl adres önce Range'siz bulunur: edge.forgecdn.net yalnızca düz isteği dosya sunucusuna yönlendirir, Range'e 404 döner
+        with client.stream("GET", url) as r:
+            r.raise_for_status()
+            self.url = str(r.url)
         r = self._range(0, 0)
         total = r.headers.get("content-range", "").rsplit("/", 1)[-1]
         if r.status_code != 206 or not total.isdigit():
